@@ -77,7 +77,7 @@ const ResetPassword = () => {
           navigate('/auth');
         }, 3000);
       }
-    } catch (err: any) {
+    } catch (err) {
       setError(err.message || 'Une erreur est survenue');
       toast({
         title: "Erreur",

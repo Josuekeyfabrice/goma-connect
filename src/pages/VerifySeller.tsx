@@ -26,13 +26,23 @@ import {
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useToast } from '@/hooks/use-toast';
 
+interface Plan {
+  id: string;
+  name: string;
+  price: string;
+  duration: string;
+  description: string;
+  features: string[];
+  recommended: boolean;
+}
+
 const VerifySeller = () => {
   const { toast } = useToast();
-  const [selectedPlan, setSelectedPlan] = useState<any>(null);
+  const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [copiedNumber, setCopiedNumber] = useState<string | null>(null);
 
-  const plans = [
+  const plans: Plan[] = [
     {
       id: 'monthly',
       name: "Mensuel",
@@ -68,7 +78,7 @@ const VerifySeller = () => {
     { name: 'Orange Money', color: 'bg-[#FF7900]', textColor: 'text-white', number: '+243 893 645 600' },
   ];
 
-  const handleSelectPlan = (plan: any) => {
+  const handleSelectPlan = (plan: Plan) => {
     setSelectedPlan(plan);
     setIsModalOpen(true);
   };

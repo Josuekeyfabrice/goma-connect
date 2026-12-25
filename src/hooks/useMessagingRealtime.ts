@@ -25,7 +25,7 @@ export const useMessagingRealtime = ({
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
-  const channelRef = useRef<any>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const isMountedRef = useRef(true);
 
   // Load initial messages
@@ -54,8 +54,8 @@ export const useMessagingRealtime = ({
         // Mark received messages as read
         if (data && data.length > 0) {
           const unreadIds = data
-            .filter((msg: any) => msg.receiver_id === userId && !msg.is_read)
-            .map((msg: any) => msg.id);
+            .filter((msg) => msg.receiver_id === userId && !msg.is_read)
+            .map((msg) => msg.id);
 
           if (unreadIds.length > 0) {
             await supabase

@@ -23,6 +23,11 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import type { Database } from '@/integrations/supabase/types';
+
+type ProductRow = Database['public']['Tables']['products']['Row'];
+type ProfileRow = Database['public']['Tables']['profiles']['Row'];
+type ReportRow = Database['public']['Tables']['reports']['Row'];
 
 const Admin = () => {
   const { user, loading: authLoading } = useAuth();
@@ -31,9 +36,9 @@ const Admin = () => {
   
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [products, setProducts] = useState<any[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
-  const [reports, setReports] = useState<any[]>([]);
+  const [products, setProducts] = useState<ProductRow[]>([]);
+  const [users, setUsers] = useState<ProfileRow[]>([]);
+  const [reports, setReports] = useState<ReportRow[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [stats, setStats] = useState({
     totalProducts: 0,

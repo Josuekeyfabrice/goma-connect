@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 
 export const useOfflineMode = () => {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [cachedData, setCachedData] = useState<{ [key: string]: any }>({});
+  const [cachedData, setCachedData] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -17,7 +17,7 @@ export const useOfflineMode = () => {
     };
   }, []);
 
-  const cacheData = useCallback((key: string, data: any, ttl: number = 3600000) => {
+  const cacheData = useCallback((key: string, data: unknown, ttl: number = 3600000) => {
     const cacheEntry = {
       data,
       timestamp: Date.now(),

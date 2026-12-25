@@ -80,7 +80,7 @@ const Profile = () => {
         title: "Photo mise à jour",
         description: "Votre photo de profil a été mise à jour",
       });
-    } catch (error: any) {
+    } catch (error) {
       toast({
         title: "Erreur",
         description: error.message || "Impossible de mettre à jour la photo",
@@ -103,7 +103,7 @@ const Profile = () => {
         title: "Profil mis à jour",
         description: "Vos informations ont été enregistrées",
       });
-    } catch (error: any) {
+    } catch (error) {
       toast({
         title: "Erreur",
         description: error.message || "Impossible de mettre à jour le profil",

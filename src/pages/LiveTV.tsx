@@ -22,10 +22,9 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useToast } from '@/hooks/use-toast';
-import { tmdbService } from '@/services/tmdb';
+import { tmdbService, type TmdbMedia } from '@/services/tmdb';
 import { iptvService, IPTV_SERVERS } from '@/services/iptv';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import Hls from 'hls.js';
 import {
   Dialog,
   DialogContent,
@@ -42,11 +41,11 @@ const LiveTV = () => {
   const [timeLeft, setTimeLeft] = useState(FREE_LIMIT_SECONDS);
   const [isLocked, setIsLocked] = useState(false);
   const [activeTab, setActiveTab] = useState("tv");
-  const [movies, setMovies] = useState<any[]>([]);
-  const [series, setSeries] = useState<any[]>([]);
+  const [movies, setMovies] = useState<TmdbMedia[]>([]);
+  const [series, setSeries] = useState<TmdbMedia[]>([]);
   const [showPaywall, setShowPaywall] = useState(false);
   const [hasPass, setHasPass] = useState(false);
-  const [selectedMedia, setSelectedMedia] = useState<any>(null);
+  const [selectedMedia, setSelectedMedia] = useState<(TmdbMedia & { type: 'movie' | 'tv' }) | null>(null);
   const [playerUrl, setPlayerUrl] = useState<string | null>(null);
   const [season, setSeason] = useState(1);
   const [episode, setEpisode] = useState(1);
@@ -102,26 +101,39 @@ const LiveTV = () => {
     return () => clearInterval(timer);
   }, []);
 
-  // Gestion du lecteur HLS pour l'IPTV
+  // Gestion du lecteur HLS pour l'IPTV (hls.js est chargé seulement quand il faut)
   useEffect(() => {
     if (videoRef.current && !playerUrl && activeTab === "tv") {
       const video = videoRef.current;
       const streamUrl = currentChannel.url;
+      let hls: { destroy: () => void } | null = null;
+      let cancelled = false;
 
-      if (Hls.isSupported()) {
-        const hls = new Hls();
-        hls.loadSource(streamUrl);
-        hls.attachMedia(video);
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          video.play().catch(e => console.log("Autoplay blocked"));
-        });
-        return () => hls.destroy();
-      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = streamUrl;
-        video.addEventListener('loadedmetadata', () => {
-          video.play().catch(e => console.log("Autoplay blocked"));
-        });
-      }
+      const setup = async () => {
+        const { default: Hls } = await import('hls.js');
+        if (cancelled) return;
+
+        if (Hls.isSupported()) {
+          const player = new Hls();
+          hls = player;
+          player.loadSource(streamUrl);
+          player.attachMedia(video);
+          player.on(Hls.Events.MANIFEST_PARSED, () => {
+            video.play().catch(() => console.log("Autoplay blocked"));
+          });
+        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = streamUrl;
+          video.addEventListener('loadedmetadata', () => {
+            video.play().catch(() => console.log("Autoplay blocked"));
+          });
+        }
+      };
+      setup();
+
+      return () => {
+        cancelled = true;
+        hls?.destroy();
+      };
     }
   }, [currentChannel, playerUrl, activeTab]);
 
@@ -137,7 +149,7 @@ const LiveTV = () => {
     window.open(`https://wa.me/243893645600?text=${encodeURIComponent(message)}`, '_blank');
   };
 
-  const playMedia = (media: any, type: 'movie' | 'tv') => {
+  const playMedia = (media: TmdbMedia, type: 'movie' | 'tv') => {
     if (isLocked && !hasPass) {
       setShowPaywall(true);
       return;
@@ -162,6 +174,14 @@ const LiveTV = () => {
       return;
     }
     const config = IPTV_SERVERS[0]; // Utilise le premier serveur par défaut
+    if (!config) {
+      toast({
+        title: "Chaînes premium non configurées",
+        description: "Ajoutez VITE_IPTV_URL, VITE_IPTV_USERNAME et VITE_IPTV_PASSWORD dans le fichier .env",
+        variant: "destructive",
+      });
+      return;
+    }
     const url = iptvService.getStreamUrl(config, streamId);
     setCurrentChannel({ id: Date.now(), name, category: "Premium", url, color: "bg-purple-600", isYoutube: false });
     setPlayerUrl(null); // S'assurer qu'on utilise le lecteur HLS

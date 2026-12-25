@@ -51,7 +51,8 @@ export const useRingtone = () => {
     
     try {
       // Create audio context
-      audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const AudioContextClass = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      audioContextRef.current = new AudioContextClass!();
       const audioContext = audioContextRef.current;
       
       // Create ringtone buffer (cache it)

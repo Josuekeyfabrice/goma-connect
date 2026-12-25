@@ -28,8 +28,8 @@ export const useIdentityVerification = () => {
       if (uploadError) throw uploadError;
 
       return true;
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Une erreur est survenue');
       return false;
     } finally {
       setLoading(false);
@@ -52,8 +52,8 @@ export const useIdentityVerification = () => {
       if (uploadError) throw uploadError;
 
       return true;
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Une erreur est survenue');
       return false;
     } finally {
       setLoading(false);
@@ -91,8 +91,8 @@ export const useIdentityVerification = () => {
         message: 'Votre identité a été vérifiée avec succès!',
         verificationId: `VERIFY-${Date.now()}`,
       };
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Une erreur est survenue');
       return {
         success: false,
         message: err.message || 'Erreur lors de la vérification',

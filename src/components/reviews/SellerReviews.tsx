@@ -10,8 +10,19 @@ interface SellerReviewsProps {
   productId?: string;
 }
 
+interface ReviewItem {
+  id: string;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+  reviewer?: {
+    full_name: string | null;
+    avatar_url: string | null;
+  };
+}
+
 export const SellerReviews = ({ sellerId, productId }: SellerReviewsProps) => {
-  const [reviews, setReviews] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [averageRating, setAverageRating] = useState(0);
 

@@ -1,39 +1,52 @@
 /**
  * Service PawaPay pour GOMACASCADE
- * Gère les paiements Mobile Money et Cartes Bancaires
+ * Gère les paiements Mobile Money et Cartes Bancaires.
+ *
+ * Le jeton secret PawaPay ne doit JAMAIS être dans le code du navigateur.
+ * Les appels passent par la fonction serveur Supabase `pawapay`
+ * (dossier supabase/functions/pawapay). Le jeton est lu côté serveur
+ * dans la variable d'environnement PAWAPAY_TOKEN.
  */
+import { supabase } from '@/integrations/supabase/client';
 
-const PAWAPAY_API_URL = 'https://api.pawapay.io/v1';
-const PAWAPAY_TOKEN = 'eyJraWQiOiIxIiwiYWxnIjoiRVMyNTYifQ.eyJ0dCI6IkFBVCIsInN1YiI6IjE1MzAxIiwibWF2IjoiMSIsImV4cCI6MjA4Mzk5MTQ0MSwiaWF0IjoxNzY4NDU4NjQxLCJwbSI6IkRBRixQQUYiLCJqdGkiOiI5MDVmMTA5Mi0zNDZlLTQwZTEtYTA3MC03MWI4ZDc4M2M2NjUifQ.EVB2IV4lA3h2moe0bFeC5yibJuoeDWwsYvUothJGTfDBx9Rcl9Z-WjnJsy1pLZDO-oZ9Rsuc-4dXq2ufpUR9uA';
+export interface PaymentResponse {
+  status: string;
+  depositId: string;
+  redirectUrl?: string;
+}
 
 export const pawapayService = {
   /**
-   * Initie un paiement Mobile Money
+   * Initie un paiement Mobile Money via la fonction serveur.
    */
-  initiatePayment: async (amount: number, phoneNumber: string, description: string) => {
-    console.log(`Initiation du paiement PawaPay: ${amount}$ pour ${phoneNumber}`);
-    
-    // Dans un environnement réel, cet appel serait fait via un backend sécurisé
-    // pour ne pas exposer le jeton côté client.
-    try {
-      // Simulation de l'appel API
-      const response = {
-        status: 'ACCEPTED',
-        depositId: Math.random().toString(36).substring(7),
-        redirectUrl: `https://checkout.pawapay.io/pay?token=${PAWAPAY_TOKEN.substring(0, 20)}`
-      };
-      
-      return response;
-    } catch (error) {
-      console.error('Erreur PawaPay:', error);
-      throw error;
+  initiatePayment: async (
+    amount: number,
+    phoneNumber: string,
+    description: string
+  ): Promise<PaymentResponse> => {
+    const { data, error } = await supabase.functions.invoke('pawapay', {
+      body: { action: 'initiate', amount, phoneNumber, description },
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Paiement indisponible');
     }
+
+    return data as PaymentResponse;
   },
 
   /**
-   * Vérifie le statut d'un paiement
+   * Vérifie le statut d'un paiement via la fonction serveur.
    */
-  checkStatus: async (depositId: string) => {
-    return { status: 'COMPLETED' };
-  }
+  checkStatus: async (depositId: string): Promise<{ status: string }> => {
+    const { data, error } = await supabase.functions.invoke('pawapay', {
+      body: { action: 'status', depositId },
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Statut indisponible');
+    }
+
+    return data as { status: string };
+  },
 };

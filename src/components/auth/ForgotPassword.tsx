@@ -50,7 +50,7 @@ export const ForgotPassword = ({ onBack }: ForgotPasswordProps) => {
           description: "Veuillez vérifier votre boîte mail pour le lien de réinitialisation.",
         });
       }
-    } catch (err: any) {
+    } catch (err) {
       setError(err.message || 'Une erreur est survenue');
       toast({
         title: "Erreur",

@@ -20,7 +20,7 @@ export const useConversationsRealtime = (userId: string | null): UseConversation
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
-  const channelRef = useRef<any>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const isMountedRef = useRef(true);
 
   // Load initial conversations
@@ -51,7 +51,7 @@ export const useConversationsRealtime = (userId: string | null): UseConversation
 
         // Group by conversation partner
         const conversationMap = new Map<string, Message[]>();
-        messagesData.forEach((msg: any) => {
+        messagesData.forEach((msg) => {
           const partnerId = msg.sender_id === userId ? msg.receiver_id : msg.sender_id;
           if (!conversationMap.has(partnerId)) {
             conversationMap.set(partnerId, []);
@@ -69,7 +69,7 @@ export const useConversationsRealtime = (userId: string | null): UseConversation
         if (profilesError) throw profilesError;
 
         const profileMap = new Map<string, Profile>();
-        profilesData?.forEach((profile: any) => {
+        profilesData?.forEach((profile) => {
           profileMap.set(profile.user_id, profile);
         });
 
@@ -80,7 +80,7 @@ export const useConversationsRealtime = (userId: string | null): UseConversation
           if (partner) {
             const lastMessage = msgs[0]; // Already sorted by created_at desc
             const unreadCount = msgs.filter(
-              (msg: any) => msg.receiver_id === userId && !msg.is_read
+              (msg) => msg.receiver_id === userId && !msg.is_read
             ).length;
 
             builtConversations.push({

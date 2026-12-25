@@ -113,7 +113,7 @@ export const usePushNotifications = () => {
           filter: `receiver_id=eq.${user.id}`,
         },
         async (payload) => {
-          const call = payload.new as any;
+          const call = payload.new as { id: string; status: string; caller_id: string; call_type: string | null };
           
           if (call.status === 'pending' && document.hidden) {
             // Get caller info
@@ -153,7 +153,7 @@ export const usePushNotifications = () => {
           filter: `receiver_id=eq.${user.id}`,
         },
         async (payload) => {
-          const message = payload.new as any;
+          const message = payload.new as { sender_id: string; content: string };
           
           if (document.hidden) {
             // Get sender info

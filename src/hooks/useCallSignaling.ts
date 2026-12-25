@@ -4,7 +4,7 @@ import type { Call as CallType } from '@/types/database';
 
 interface SignalingMessage {
   type: 'offer' | 'answer' | 'ice-candidate' | 'call-ended';
-  payload?: any;
+  payload?: RTCSessionDescriptionInit | RTCIceCandidateInit;
   callId: string;
   senderId: string;
 }
@@ -35,7 +35,7 @@ export const useCallSignaling = ({
   const [call, setCall] = useState<CallType | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
-  const channelRef = useRef<any>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const callbacksRef = useRef<Set<(message: SignalingMessage) => void>>(new Set());
   const isMountedRef = useRef(true);
 
@@ -64,7 +64,7 @@ export const useCallSignaling = ({
           };
           setCall(typedCall);
         }
-      } catch (err: any) {
+      } catch (err) {
         console.error('Error loading call:', err);
         if (isMountedRef.current) {
           setError(err);
@@ -193,7 +193,7 @@ export const useCallSignaling = ({
       }
 
       try {
-        const updateData: any = { status };
+        const updateData: { status: string; started_at?: string; ended_at?: string } = { status };
 
         if (status === 'accepted') {
           updateData.started_at = new Date().toISOString();
@@ -216,7 +216,7 @@ export const useCallSignaling = ({
             senderId: userId || '',
           });
         }
-      } catch (err: any) {
+      } catch (err) {
         console.error('Error updating call status:', err);
         throw err;
       }

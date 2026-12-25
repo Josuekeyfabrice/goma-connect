@@ -1,60 +1,117 @@
 import { useState, useCallback } from 'react';
+import { supabase } from '@/integrations/supabase/client';
+import type { Transaction } from '@/types/database';
 
-// Placeholder - transactions table not yet implemented
-export interface Transaction {
-  id: string;
-  buyer_id: string;
-  seller_id: string;
-  product_id: string;
-  amount: number;
-  status: 'pending' | 'paid' | 'delivered' | 'completed' | 'cancelled' | 'disputed';
-  payment_method: string | null;
-  escrow_status: 'waiting' | 'held' | 'released' | 'refunded';
-  created_at: string;
-  updated_at: string;
-}
+export type { Transaction };
+
+type TransactionUpdate = {
+  status?: Transaction['status'];
+  escrow_status?: Transaction['escrow_status'];
+};
 
 export const useTransactions = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const createTransaction = useCallback(async (
-    buyerId: string,
-    sellerId: string,
-    productId: string,
-    amount: number,
-    paymentMethod: string = 'Mobile Money'
-  ): Promise<Transaction | null> => {
-    console.log('Transactions not yet implemented');
-    setError('Transactions not yet implemented');
-    return null;
-  }, []);
+  const updateTransaction = useCallback(
+    async (transactionId: string, updates: TransactionUpdate): Promise<boolean> => {
+      setLoading(true);
+      setError(null);
 
-  const confirmPayment = useCallback(async (transactionId: string): Promise<boolean> => {
-    console.log('Transactions not yet implemented');
-    return false;
-  }, []);
+      const { error: updateError } = await supabase
+        .from('transactions')
+        .update(updates)
+        .eq('id', transactionId);
 
-  const confirmDelivery = useCallback(async (transactionId: string): Promise<boolean> => {
-    console.log('Transactions not yet implemented');
-    return false;
-  }, []);
+      setLoading(false);
 
-  const cancelTransaction = useCallback(async (transactionId: string): Promise<boolean> => {
-    console.log('Transactions not yet implemented');
-    return false;
-  }, []);
+      if (updateError) {
+        setError(updateError.message);
+        console.error('Erreur transaction:', updateError);
+        return false;
+      }
+      return true;
+    },
+    []
+  );
 
-  const disputeTransaction = useCallback(async (transactionId: string, reason: string): Promise<boolean> => {
-    console.log('Transactions not yet implemented');
-    return false;
-  }, []);
+  const createTransaction = useCallback(
+    async (
+      buyerId: string,
+      sellerId: string,
+      productId: string,
+      amount: number,
+      paymentMethod: string = 'Mobile Money'
+    ): Promise<Transaction | null> => {
+      setLoading(true);
+      setError(null);
+
+      const { data, error: insertError } = await supabase
+        .from('transactions')
+        .insert({
+          buyer_id: buyerId,
+          seller_id: sellerId,
+          product_id: productId,
+          amount,
+          payment_method: paymentMethod,
+          status: 'pending',
+          escrow_status: 'waiting',
+        })
+        .select()
+        .single();
+
+      setLoading(false);
+
+      if (insertError) {
+        setError(insertError.message);
+        console.error('Erreur création transaction:', insertError);
+        return null;
+      }
+
+      return data as Transaction;
+    },
+    []
+  );
+
+  // L'acheteur confirme que le paiement a été fait : les fonds passent en séquestre.
+  const confirmPayment = useCallback(
+    (transactionId: string) =>
+      updateTransaction(transactionId, { status: 'paid', escrow_status: 'held' }),
+    [updateTransaction]
+  );
+
+  // Le vendeur indique que le produit a été livré.
+  const markDelivered = useCallback(
+    (transactionId: string) =>
+      updateTransaction(transactionId, { status: 'delivered' }),
+    [updateTransaction]
+  );
+
+  // L'acheteur confirme la réception : le séquestre est libéré.
+  const confirmDelivery = useCallback(
+    (transactionId: string) =>
+      updateTransaction(transactionId, { status: 'completed', escrow_status: 'released' }),
+    [updateTransaction]
+  );
+
+  const cancelTransaction = useCallback(
+    (transactionId: string) =>
+      updateTransaction(transactionId, { status: 'cancelled', escrow_status: 'refunded' }),
+    [updateTransaction]
+  );
+
+  const disputeTransaction = useCallback(
+    (transactionId: string, _reason: string) =>
+      updateTransaction(transactionId, { status: 'disputed' }),
+    [updateTransaction]
+  );
 
   return {
     loading,
     error,
     createTransaction,
     confirmPayment,
+    markDelivered,
     confirmDelivery,
     cancelTransaction,
     disputeTransaction,

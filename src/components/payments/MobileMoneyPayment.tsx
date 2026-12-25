@@ -74,7 +74,7 @@ export const MobileMoneyPayment = ({
           variant: "destructive",
         });
       }
-    } catch (error: any) {
+    } catch (error) {
       setStep('error');
       toast({
         title: "Erreur",

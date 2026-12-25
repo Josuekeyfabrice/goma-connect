@@ -4,6 +4,7 @@
  */
 
 import { supabase } from './client';
+import type { Database } from './types';
 
 /**
  * Fetch products with pagination and filters
@@ -214,7 +215,7 @@ export const fetchProductsBatchOptimized = async (productIds: string[]) => {
  */
 export const updateProductOptimized = async (
   productId: string,
-  updates: Record<string, any>
+  updates: Database['public']['Tables']['products']['Update']
 ) => {
   const { data, error } = await supabase
     .from('products')

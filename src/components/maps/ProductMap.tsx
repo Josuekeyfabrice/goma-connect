@@ -32,7 +32,7 @@ export const ProductMap = ({ products, className = '' }: ProductMapProps) => {
     localStorage.getItem(MAPBOX_TOKEN_KEY) || ''
   );
   const [tempToken, setTempToken] = useState(mapboxToken);
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<(Product & { distance?: number | null }) | null>(null);
   
   const { 
     latitude: userLat, 
@@ -318,9 +318,9 @@ export const ProductMap = ({ products, className = '' }: ProductMapProps) => {
             <div className="flex-1 min-w-0">
               <h4 className="font-semibold text-sm truncate">{selectedProduct.name}</h4>
               <p className="text-primary font-bold">${selectedProduct.price}</p>
-              {(selectedProduct as any).distance && (
+              {selectedProduct.distance && (
                 <p className="text-xs text-muted-foreground">
-                  À {formatDistance((selectedProduct as any).distance)}
+                  À {formatDistance(selectedProduct.distance)}
                 </p>
               )}
             </div>

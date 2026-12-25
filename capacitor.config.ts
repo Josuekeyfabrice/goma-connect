@@ -1,13 +1,11 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'app.lovable.fe5ef351bac24f9b931f1b17a9547354',
-  appName: 'gomacascade',
+  appId: 'com.gomacascade.app',
+  appName: 'GOMACASCADE',
   webDir: 'dist',
-  server: {
-    url: 'https://fe5ef351-bac2-4f9b-931f-1b17a9547354.lovableproject.com?forceHideBadge=true',
-    cleartext: true
-  },
+  // Pas de server.url: l'application utilise les fichiers locaux (dist).
+  // Pour tester avec le serveur de développement, utilisez: npx cap run android --livereload --external
   plugins: {
     SplashScreen: {
       launchShowDuration: 2000,

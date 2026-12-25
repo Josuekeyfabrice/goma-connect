@@ -54,12 +54,23 @@ const SellerDashboard = () => {
         const activeProducts = products?.filter(p => p.is_active) || [];
         const totalViews = products?.reduce((sum, p) => sum + (p.views_count || 0), 0) || 0;
 
+        // Fetch completed transactions stats
+        const { data: transactions } = await supabase
+          .from('transactions')
+          .select('amount, status')
+          .eq('seller_id', user.id)
+          .eq('status', 'completed');
+
+        const completed = transactions || [];
+        const totalSales = completed.length;
+        const totalRevenue = completed.reduce((sum, t) => sum + Number(t.amount), 0);
+
         setStats({
           totalProducts: products?.length || 0,
           activeListings: activeProducts.length,
           totalViews,
-          totalSales: 0, // Will be populated when transactions table exists
-          totalRevenue: 0, // Will be populated when transactions table exists
+          totalSales,
+          totalRevenue,
           boostedProducts: 0, // Will be populated when product_boosts table exists
         });
       } catch (error) {

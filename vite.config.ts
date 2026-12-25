@@ -19,6 +19,7 @@ export default defineConfig(({ mode }) => ({
               return 'react-core';
             }
             if (id.includes('mapbox-gl')) return 'maps';
+            if (id.includes('hls.js')) return 'hls';
             if (id.includes('recharts')) return 'charts';
             if (id.includes('framer-motion')) return 'animations';
             if (id.includes('@radix-ui')) return 'radix-ui';

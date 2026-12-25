@@ -57,8 +57,9 @@ export const PerformanceMonitor = () => {
       try {
         const observer = new PerformanceObserver((list) => {
           for (const entry of list.getEntries()) {
-            if ((entry as any).hadRecentInput) continue;
-            metrics.cls = (metrics.cls || 0) + (entry as any).value;
+            const layoutShift = entry as PerformanceEntry & { hadRecentInput?: boolean; value?: number };
+            if (layoutShift.hadRecentInput) continue;
+            metrics.cls = (metrics.cls || 0) + (layoutShift.value || 0);
           }
         });
 

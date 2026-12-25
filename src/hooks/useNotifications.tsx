@@ -86,7 +86,7 @@ export const useNotifications = () => {
           filter: `receiver_id=eq.${user.id}`,
         },
         async (payload) => {
-          const message = payload.new as any;
+          const message = payload.new as { sender_id: string; content: string };
           
           // Get sender info
           const { data: sender } = await supabase
@@ -123,7 +123,7 @@ export const useNotifications = () => {
           filter: `receiver_id=eq.${user.id}`,
         },
         async (payload) => {
-          const call = payload.new as any;
+          const call = payload.new as { id: string; status: string; caller_id: string; call_type: string | null };
           
           if (call.status === 'pending') {
             activeCallId.current = call.id;
@@ -158,7 +158,7 @@ export const useNotifications = () => {
           filter: `receiver_id=eq.${user.id}`,
         },
         (payload) => {
-          const call = payload.new as any;
+          const call = payload.new as { id: string; status: string; caller_id: string; call_type: string | null };
           
           // Stop ringtone when call is answered, rejected, or ended
           if (call.id === activeCallId.current) {

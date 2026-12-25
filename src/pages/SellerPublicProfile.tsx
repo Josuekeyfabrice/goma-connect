@@ -32,6 +32,8 @@ interface SellerStats {
   successRate: number;
 }
 
+import type { Database } from '@/integrations/supabase/types';
+
 const SellerPublicProfile = () => {
   const { sellerId } = useParams<{ sellerId: string }>();
   const { user } = useAuth();
@@ -40,7 +42,7 @@ const SellerPublicProfile = () => {
 
   const [profile, setProfile] = useState<SellerProfile | null>(null);
   const [stats, setStats] = useState<SellerStats | null>(null);
-  const [products, setProducts] = useState<any[]>([]);
+  const [products, setProducts] = useState<Database['public']['Tables']['products']['Row'][]>([]);
   const [loading, setLoading] = useState(true);
   const [isFollowing, setIsFollowing] = useState(false);
 
@@ -85,8 +87,14 @@ const SellerPublicProfile = () => {
           ? (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length)
           : 0;
 
+        const { count: salesCount } = await supabase
+          .from('transactions')
+          .select('id', { count: 'exact', head: true })
+          .eq('seller_id', sellerId)
+          .eq('status', 'completed');
+
         setStats({
-          totalSales: 0, // Will be populated when transactions table exists
+          totalSales: salesCount || 0,
           averageRating: avgRating,
           totalReviews: reviews?.length || 0,
           followers: Math.floor(Math.random() * 500) + 10, // Simulated

@@ -155,7 +155,7 @@ const Sell = () => {
 
         navigate('/my-products');
       }
-    } catch (error: any) {
+    } catch (error) {
       toast({
         title: "Erreur",
         description: error.message || "Impossible de publier l'annonce",

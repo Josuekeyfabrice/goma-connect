@@ -70,7 +70,7 @@ export interface CallSignaling {
   call_id: string;
   sender_id: string;
   type: 'offer' | 'answer' | 'ice-candidate' | 'call-ended';
-  payload: any;
+  payload: unknown;
   created_at: string;
 }
 

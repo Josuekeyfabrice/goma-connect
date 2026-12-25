@@ -1,73 +1,107 @@
-# Welcome to your Lovable project
+# GOMACASCADE
 
-## Project info
+Marketplace entre vendeurs et acheteurs à Goma (RDC), avec messagerie, appels, carte des produits, paiements Mobile Money et système de séquestre (escrow).
 
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
+Stack : Vite, React, TypeScript, Tailwind CSS, shadcn-ui, Supabase (base de données, authentification, fonctions serveur), Capacitor (Android / iOS).
 
-## How can I edit this code?
+## 1. Prérequis
 
-There are several ways of editing your application.
+- Node.js 18 ou plus, avec npm
+- Un compte Supabase avec un projet (base de données déjà configurée par les migrations dans `supabase/migrations`)
+- Facultatif : un compte TMDB (films), Mapbox (carte), PawaPay (paiements)
 
-**Use Lovable**
-
-Simply visit the [Lovable Project](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and start prompting.
-
-Changes made via Lovable will be committed automatically to this repo.
-
-**Use your preferred IDE**
-
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
+## 2. Installation
 
 ```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
+git clone <URL_DE_VOTRE_DEPOT>
+cd goma-connect
+npm ci
+```
 
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
+## 3. Variables d'environnement
 
-# Step 3: Install the necessary dependencies.
-npm i
+Copiez le modèle puis remplissez vos valeurs :
 
-# Step 4: Start the development server with auto-reloading and an instant preview.
+```sh
+cp .env.example .env
+```
+
+Variables du fichier `.env` (visibles par le navigateur, donc seulement des clés publiques) :
+
+| Variable | Rôle |
+| --- | --- |
+| `VITE_SUPABASE_URL` | URL du projet Supabase |
+| `VITE_SUPABASE_PROJECT_ID` | Identifiant du projet Supabase |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Clé publique (publishable / anon) Supabase |
+| `VITE_TMDB_API_KEY` | Clé API TMDB (films et séries) |
+| `VITE_MAPBOX_TOKEN` | Jeton public Mapbox (`pk....`) |
+| `VITE_IPTV_URL`, `VITE_IPTV_USERNAME`, `VITE_IPTV_PASSWORD` | Serveur IPTV (facultatif) |
+
+**Important :** le fichier `.env` est ignoré par Git (voir `.gitignore`). Ne le partagez jamais et ne le commitez jamais. Si un secret a déjà été envoyé sur GitHub, changez-le chez le fournisseur (le supprimer du code ne suffit pas).
+
+Secrets serveur (jamais dans le code du navigateur) :
+
+- `PAWAPAY_TOKEN` : jeton PawaPay, à mettre dans les secrets Supabase (voir plus bas).
+
+## 4. Lancer le projet
+
+```sh
 npm run dev
 ```
 
-**Edit a file directly in GitHub**
+Ouvrez l'adresse affichée (par défaut http://localhost:8080).
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+Autres commandes :
 
-**Use GitHub Codespaces**
+```sh
+npm run build       # build de production dans dist/
+npm run preview     # prévisualiser le build
+npm run lint        # ESLint
+npm run typecheck   # vérification TypeScript
+```
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+## 5. Base de données et fonction PawaPay (Supabase)
 
-## What technologies are used for this project?
+Les tables sont créées par les fichiers SQL de `supabase/migrations`. Appliquez-les dans votre projet Supabase (SQL Editor ou `npx supabase db push`).
 
-This project is built with:
+Les paiements passent par la fonction serveur `supabase/functions/pawapay`. Le jeton PawaPay reste sur le serveur.
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+1. Connectez la CLI Supabase (une seule fois) :
 
-## How can I deploy this project?
+```sh
+npx supabase login
+npx supabase link --project-ref VOTRE_PROJECT_REF
+```
 
-Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
+2. Ajoutez le secret PawaPay (ou faites-le dans le tableau de bord Supabase : Edge Functions → Secrets) :
 
-## Can I connect a custom domain to my Lovable project?
+```sh
+npx supabase secrets set PAWAPAY_TOKEN=votre_nouveau_jeton
+# Facultatif : PAWAPAY_CURRENCY=USD  PAWAPAY_CORRESPONDENT=VODACOM_MPESA_COD
+```
 
-Yes, you can!
+3. Déployez la fonction :
 
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
+```sh
+npx supabase functions deploy pawapay
+```
 
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+Puis créez une nouvelle clé API PawaPay dans votre tableau de bord PawaPay et révoquez l'ancienne clé qui était dans le code.
+
+## 6. Application mobile (Capacitor)
+
+```sh
+npm run build
+npx cap sync
+npx cap open android   # ou ios
+```
+
+`capacitor.config.ts` utilise le dossier `dist` (build local). L'ancienne URL Lovable a été retirée.
+
+## 7. Sécurité — à faire par le propriétaire du projet
+
+- Révoquez l'ancien jeton PawaPay et créez-en un nouveau (il a été exposé dans le code).
+- Créez une nouvelle clé TMDB et supprimez l'ancienne.
+- Changez les mots de passe des comptes IPTV qui étaient dans le code.
+- Le fichier `.env` a été retiré du suivi Git. Faites un commit et poussez pour que GitHub ne le suive plus. Pour effacer aussi l'historique, demandez de l'aide (réécriture d'historique) — ce n'est pas fait automatiquement.
+- Ne mettez jamais de secret dans le code du navigateur : utilisez `.env` pour les clés publiques, et les secrets Supabase pour tout le reste.

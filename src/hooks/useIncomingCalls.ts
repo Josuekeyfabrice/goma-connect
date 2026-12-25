@@ -19,7 +19,7 @@ export const useIncomingCalls = (userId: string | null): UseIncomingCallsReturn 
   const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const channelRef = useRef<any>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const isMountedRef = useRef(true);
 
   // Subscribe to incoming calls

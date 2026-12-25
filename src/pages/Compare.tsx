@@ -8,6 +8,7 @@ import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { useCompare } from '@/components/compare/CompareContext';
 import { formatPrice } from '@/lib/utils';
+import type { Product } from '@/types/database';
 
 const Compare = () => {
   const { compareProducts, removeFromCompare, clearCompare } = useCompare();
@@ -33,7 +34,7 @@ const Compare = () => {
   }
 
   const compareFields = [
-    { key: 'price', label: 'Prix', render: (p: any) => (
+    { key: 'price', label: 'Prix', render: (p: Product) => (
       <div>
         {p.original_price && p.discount_percentage ? (
           <>
@@ -46,10 +47,10 @@ const Compare = () => {
         )}
       </div>
     )},
-    { key: 'category', label: 'Catégorie', render: (p: any) => p.category || '-' },
-    { key: 'city', label: 'Ville', render: (p: any) => p.city },
-    { key: 'views_count', label: 'Vues', render: (p: any) => p.views_count || 0 },
-    { key: 'description', label: 'Description', render: (p: any) => (
+    { key: 'category', label: 'Catégorie', render: (p: Product) => p.category || '-' },
+    { key: 'city', label: 'Ville', render: (p: Product) => p.city },
+    { key: 'views_count', label: 'Vues', render: (p: Product) => p.views_count || 0 },
+    { key: 'description', label: 'Description', render: (p: Product) => (
       <p className="text-sm text-muted-foreground line-clamp-3">{p.description || 'Aucune description'}</p>
     )},
   ];

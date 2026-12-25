@@ -1,1 +1,4 @@
 project_id = "ujqnkrmjodalsdghwmpw"
+
+[functions.pawapay]
+verify_jwt = true

@@ -122,7 +122,7 @@ export const BoostProduct = ({ productId, onSuccess }: BoostProductProps) => {
         setSelectedPackage(null);
         onSuccess?.();
       }, 3000);
-    } catch (error: any) {
+    } catch (error) {
       toast({
         title: "Erreur",
         description: error.message || "Impossible de booster l'annonce",

@@ -62,7 +62,7 @@ export const ReviewForm = ({ sellerId, productId, onReviewSubmitted }: ReviewFor
       setRating(0);
       setComment('');
       onReviewSubmitted();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error submitting review:', error);
       toast({
         title: 'Erreur',

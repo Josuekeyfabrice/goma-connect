@@ -61,24 +61,30 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
 
     if (transaction) {
       setStep('payment');
-      
-      // Simulate payment processing
-      setTimeout(async () => {
-        const paymentConfirmed = await confirmPayment(transaction.id);
-        if (paymentConfirmed) {
-          setStep('success');
-          toast({
-            title: "Paiement reçu",
-            description: "Vos fonds sont maintenant sécurisés en séquestre.",
-          });
-          
-          setTimeout(() => {
-            setIsOpen(false);
-            setStep('confirm');
-            onSuccess?.();
-          }, 3000);
-        }
-      }, 2000);
+
+      // Enregistre le paiement dans la table transactions (statut payé, fonds en séquestre).
+      // Le débit Mobile Money réel se fera via la fonction serveur PawaPay (supabase/functions/pawapay).
+      const paymentConfirmed = await confirmPayment(transaction.id);
+      if (paymentConfirmed) {
+        setStep('success');
+        toast({
+          title: "Paiement reçu",
+          description: "Vos fonds sont maintenant sécurisés en séquestre.",
+        });
+
+        setTimeout(() => {
+          setIsOpen(false);
+          setStep('confirm');
+          onSuccess?.();
+        }, 3000);
+      } else {
+        toast({
+          title: "Erreur",
+          description: "Impossible de confirmer le paiement",
+          variant: "destructive",
+        });
+        setStep('confirm');
+      }
     } else {
       toast({
         title: "Erreur",

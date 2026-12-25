@@ -7,7 +7,7 @@ interface CacheEntry<T> {
 }
 
 class OptimizedCache {
-  private cache: Map<string, CacheEntry<any>> = new Map();
+  private cache: Map<string, CacheEntry<unknown>> = new Map();
   private maxSize: number = 50; // Maximum number of cache entries
 
   set<T>(key: string, data: T, ttl: number = 5 * 60 * 1000): void {

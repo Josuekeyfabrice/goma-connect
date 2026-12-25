@@ -1,4 +1,3 @@
-
 import { supabase } from '@/integrations/supabase/client';
 
 export interface XtreamConfig {
@@ -7,12 +6,16 @@ export interface XtreamConfig {
   password: string;
 }
 
-export const IPTV_SERVERS: XtreamConfig[] = [
-  { url: 'http://7smartvplayers.top:8080', username: '52546757', password: '746465877' },
-  { url: 'http://7smartvplayers.top:8080', username: '0mpyvcix', password: '0uovsen8' },
-  { url: 'http://7smartvplayers.top:8080', username: 'claudia0064', password: 'ccd506941' },
-  { url: 'http://7smartvplayers.top:8080', username: '08588258823', password: '746465877' } // Note: password assumed from first entry as it was missing in last entry
-];
+// Les identifiants IPTV viennent du fichier .env (jamais dans le code).
+// Exemple: VITE_IPTV_URL, VITE_IPTV_USERNAME, VITE_IPTV_PASSWORD
+const IPTV_URL = import.meta.env.VITE_IPTV_URL as string | undefined;
+const IPTV_USERNAME = import.meta.env.VITE_IPTV_USERNAME as string | undefined;
+const IPTV_PASSWORD = import.meta.env.VITE_IPTV_PASSWORD as string | undefined;
+
+export const IPTV_SERVERS: XtreamConfig[] =
+  IPTV_URL && IPTV_USERNAME && IPTV_PASSWORD
+    ? [{ url: IPTV_URL, username: IPTV_USERNAME, password: IPTV_PASSWORD }]
+    : [];
 
 export const iptvService = {
   // Obtenir l'URL de streaming pour une chaîne Xtream Codes
@@ -21,38 +24,38 @@ export const iptvService = {
   },
 
   // Source principale: autoembed (très fiable et mise à jour)
-  getVidFastMovieUrl: (tmdbId: string) => {
+  getVidFastMovieUrl: (tmdbId: string | number) => {
     return `https://player.autoembed.cc/embed/movie/${tmdbId}`;
   },
 
-  getVidFastTVUrl: (tmdbId: string, season: number, episode: number) => {
+  getVidFastTVUrl: (tmdbId: string | number, season: number, episode: number) => {
     return `https://player.autoembed.cc/embed/tv/${tmdbId}/${season}/${episode}`;
   },
 
   // Alternative 1: multiembed
-  getMultiEmbedMovieUrl: (tmdbId: string) => {
+  getMultiEmbedMovieUrl: (tmdbId: string | number) => {
     return `https://multiembed.mov/?video_id=${tmdbId}&tmdb=1`;
   },
 
-  getMultiEmbedTVUrl: (tmdbId: string, season: number, episode: number) => {
+  getMultiEmbedTVUrl: (tmdbId: string | number, season: number, episode: number) => {
     return `https://multiembed.mov/?video_id=${tmdbId}&tmdb=1&s=${season}&e=${episode}`;
   },
 
   // Alternative 2: embed.su
-  getEmbedSuMovieUrl: (tmdbId: string) => {
+  getEmbedSuMovieUrl: (tmdbId: string | number) => {
     return `https://embed.su/embed/movie/${tmdbId}`;
   },
 
-  getEmbedSuTVUrl: (tmdbId: string, season: number, episode: number) => {
+  getEmbedSuTVUrl: (tmdbId: string | number, season: number, episode: number) => {
     return `https://embed.su/embed/tv/${tmdbId}/${season}/${episode}`;
   },
 
   // Alternative 3: vidsrc.cc
-  getVidSrcCCMovieUrl: (tmdbId: string) => {
+  getVidSrcCCMovieUrl: (tmdbId: string | number) => {
     return `https://vidsrc.cc/v2/embed/movie/${tmdbId}`;
   },
 
-  getVidSrcCCTVUrl: (tmdbId: string, season: number, episode: number) => {
+  getVidSrcCCTVUrl: (tmdbId: string | number, season: number, episode: number) => {
     return `https://vidsrc.cc/v2/embed/tv/${tmdbId}/${season}/${episode}`;
   }
 };
