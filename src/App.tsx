@@ -10,6 +10,8 @@ import { CompareProvider } from "@/components/compare/CompareContext";
 import { CompareBar } from "@/components/compare/CompareBar";
 import { IncomingCallDialogNew } from "@/components/calls/IncomingCallDialogNew";
 import { OfflineIndicator } from "@/components/layout/OfflineIndicator";
+import { EnableNotificationsPrompt } from "@/components/notifications/EnableNotificationsPrompt";
+import { WhatsAppSupportButton } from "@/components/layout/WhatsAppSupportButton";
 
 // Lazy loading pages
 const Index = lazy(() => import("./pages/Index"));
@@ -37,6 +39,10 @@ const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const SellerDashboard = lazy(() => import("./pages/SellerDashboard"));
 const LiveShopping = lazy(() => import("./pages/LiveShopping"));
 const SellerPublicProfile = lazy(() => import("./pages/SellerPublicProfile"));
+const About = lazy(() => import("./pages/About"));
+const Contact = lazy(() => import("./pages/Contact"));
+const Privacy = lazy(() => import("./pages/Privacy"));
+const Terms = lazy(() => import("./pages/Terms"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient();
@@ -58,6 +64,8 @@ const App = () => (
             <AuthProvider>
               <OfflineIndicator />
               <IncomingCallDialogNew />
+              <EnableNotificationsPrompt />
+              <WhatsAppSupportButton />
               <Suspense fallback={<LoadingSpinner />}>
                 <Routes>
                   <Route path="/" element={<Index />} />
@@ -84,6 +92,10 @@ const App = () => (
                   <Route path="/install" element={<Install />} />
                   <Route path="/live-tv" element={<LiveTV />} />
                   <Route path="/verify-seller" element={<VerifySeller />} />
+                  <Route path="/about" element={<About />} />
+                  <Route path="/contact" element={<Contact />} />
+                  <Route path="/privacy" element={<Privacy />} />
+                  <Route path="/terms" element={<Terms />} />
                   <Route path="/wallet" element={<Wallet />} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>

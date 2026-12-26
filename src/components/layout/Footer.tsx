@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { MapPin, Phone, Mail } from 'lucide-react';
+import { MapPin, Phone, Mail, MessageCircle } from 'lucide-react';
+import { SUPPORT_WHATSAPP } from '@/components/layout/WhatsAppSupportButton';
 
 export const Footer = () => {
   return (
@@ -40,6 +41,16 @@ export const Footer = () => {
               <li><Link to="/contact" className="hover:text-primary transition-colors">Contact</Link></li>
               <li><Link to="/privacy" className="hover:text-primary transition-colors">Confidentialité</Link></li>
               <li><Link to="/terms" className="hover:text-primary transition-colors">Conditions d'utilisation</Link></li>
+              <li>
+                <a
+                  href={`https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent('Bonjour GOMACASCADE, j’ai besoin d’aide.')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-primary transition-colors inline-flex items-center gap-1"
+                >
+                  <MessageCircle className="h-4 w-4 text-[#25D366]" /> Support WhatsApp
+                </a>
+              </li>
             </ul>
           </div>
 
@@ -56,8 +67,15 @@ export const Footer = () => {
                 +243 991 291 980
               </li>
               <li className="flex items-center gap-2">
-                <Phone className="h-4 w-4 text-primary" />
-                +243 893 645 600
+                <MessageCircle className="h-4 w-4 text-[#25D366]" />
+                <a
+                  href={`https://wa.me/${SUPPORT_WHATSAPP}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-primary transition-colors"
+                >
+                  +243 893 645 600
+                </a>
               </li>
               <li className="flex items-center gap-2">
                 <Mail className="h-4 w-4 text-primary" />

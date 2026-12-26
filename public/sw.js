@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gomacascade-v2';
+const CACHE_NAME = 'gomacascade-v3';
 const ASSETS_TO_CACHE = [
   '/',
   '/manifest.webmanifest',
@@ -77,6 +77,8 @@ self.addEventListener('push', (event) => {
     badge: data.badge,
     tag: data.tag,
     data: data.data,
+    renotify: true,
+    silent: false,
     vibrate: [200, 100, 200, 100, 200],
     requireInteraction: data.tag === 'incoming-call',
     actions: data.tag === 'incoming-call' ? [

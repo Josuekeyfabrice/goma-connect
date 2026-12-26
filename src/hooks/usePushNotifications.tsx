@@ -1,189 +1,93 @@
-import { useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 
+const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined) || '';
+
+export const pushSupported = () =>
+  typeof window !== 'undefined' &&
+  'serviceWorker' in navigator &&
+  'PushManager' in window &&
+  'Notification' in window;
+
+const urlBase64ToUint8Array = (base64String: string) => {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = window.atob(base64);
+  const output = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i);
+  return output;
+};
+
+// Abonne le téléphone aux notifications push et enregistre l'abonnement dans Supabase.
+// Le serveur peut ensuite envoyer une notification même si l'application est fermée.
 export const usePushNotifications = () => {
   const { user } = useAuth();
+  const [permission, setPermission] = useState<NotificationPermission>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'denied'
+  );
+  const [busy, setBusy] = useState(false);
 
-  const registerServiceWorker = useCallback(async () => {
-    if (!('serviceWorker' in navigator)) {
-      console.log('Service Worker not supported');
-      return null;
-    }
-
-    try {
-      const registration = await navigator.serviceWorker.register('/sw.js');
-      console.log('Service Worker registered:', registration);
-      return registration;
-    } catch (error) {
-      console.error('Service Worker registration failed:', error);
-      return null;
-    }
-  }, []);
-
-  const requestPermission = useCallback(async () => {
-    if (!('Notification' in window)) {
-      console.log('Notifications not supported');
+  const syncSubscription = useCallback(async (): Promise<boolean> => {
+    if (!user || !pushSupported() || Notification.permission !== 'granted') return false;
+    if (!VAPID_PUBLIC_KEY) {
+      console.error('Clé publique VAPID manquante');
       return false;
     }
 
-    if (Notification.permission === 'granted') {
-      return true;
-    }
-
-    if (Notification.permission !== 'denied') {
-      const permission = await Notification.requestPermission();
-      return permission === 'granted';
-    }
-
-    return false;
-  }, []);
-
-  const subscribeToPush = useCallback(async (registration: ServiceWorkerRegistration) => {
-    try {
-      // Check if already subscribed
-      let subscription = await registration.pushManager.getSubscription();
-      
-      if (!subscription) {
-        // Subscribe to push notifications
-        // Note: In production, you'd need a VAPID key from your server
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          // In production, use your VAPID public key:
-          // applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
-        });
-      }
-
-      console.log('Push subscription:', subscription);
-      return subscription;
-    } catch (error) {
-      console.error('Failed to subscribe to push:', error);
-      return null;
-    }
-  }, []);
-
-  // Show local notification (for when app is in foreground)
-  const showLocalNotification = useCallback(async (
-    title: string, 
-    options: NotificationOptions & { data?: Record<string, unknown> }
-  ) => {
     const registration = await navigator.serviceWorker.ready;
-    
-    await registration.showNotification(title, {
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
-      ...options,
-    } as NotificationOptions);
-  }, []);
+    let subscription = await registration.pushManager.getSubscription();
 
-  // Initialize push notifications
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+      });
+    }
+
+    const json = subscription.toJSON();
+    const { error } = await (supabase as any)
+      .from('push_subscriptions')
+      .upsert(
+        {
+          user_id: user.id,
+          endpoint: subscription.endpoint,
+          p256dh: json.keys?.p256dh,
+          auth: json.keys?.auth,
+        },
+        { onConflict: 'endpoint' }
+      );
+
+    if (error) {
+      console.error('Erreur enregistrement abonnement push:', error.message);
+      return false;
+    }
+    return true;
+  }, [user]);
+
+  // Si la permission est déjà accordée, enregistrer l'abonnement à la connexion.
   useEffect(() => {
     if (!user) return;
+    syncSubscription().catch((e) => console.error('syncSubscription', e));
+  }, [user, syncSubscription]);
 
-    const init = async () => {
-      const registration = await registerServiceWorker();
-      if (!registration) return;
+  // À appeler depuis un bouton (geste de l'utilisateur).
+  const enableNotifications = useCallback(async (): Promise<boolean> => {
+    if (!pushSupported() || !VAPID_PUBLIC_KEY) return false;
+    setBusy(true);
+    try {
+      let perm = Notification.permission;
+      if (perm === 'default') perm = await Notification.requestPermission();
+      setPermission(perm);
+      if (perm !== 'granted') return false;
+      return await syncSubscription();
+    } catch (e) {
+      console.error('enableNotifications', e);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [syncSubscription]);
 
-      const hasPermission = await requestPermission();
-      if (!hasPermission) {
-        console.log('Notification permission not granted');
-        return;
-      }
-
-      // Optional: Subscribe to push (requires VAPID key)
-      // const subscription = await subscribeToPush(registration);
-    };
-
-    init();
-  }, [user, registerServiceWorker, requestPermission]);
-
-  // Listen for incoming calls and messages when app is in background
-  useEffect(() => {
-    if (!user) return;
-
-    // Subscribe to incoming calls
-    const callsChannel = supabase
-      .channel('push-calls')
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'calls',
-          filter: `receiver_id=eq.${user.id}`,
-        },
-        async (payload) => {
-          const call = payload.new as { id: string; status: string; caller_id: string; call_type: string | null };
-          
-          if (call.status === 'pending' && document.hidden) {
-            // Get caller info
-            const { data: caller } = await supabase
-              .from('profiles')
-              .select('full_name')
-              .eq('user_id', call.caller_id)
-              .single();
-
-            const callerName = caller?.full_name || 'Quelqu\'un';
-
-            await showLocalNotification('Appel entrant', {
-              body: `${callerName} vous appelle`,
-              tag: 'incoming-call',
-              requireInteraction: true,
-              data: {
-                type: 'call',
-                callId: call.id,
-                callerId: call.caller_id,
-                callType: call.call_type || 'voice',
-              },
-            });
-          }
-        }
-      )
-      .subscribe();
-
-    // Subscribe to new messages
-    const messagesChannel = supabase
-      .channel('push-messages')
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'messages',
-          filter: `receiver_id=eq.${user.id}`,
-        },
-        async (payload) => {
-          const message = payload.new as { sender_id: string; content: string };
-          
-          if (document.hidden) {
-            // Get sender info
-            const { data: sender } = await supabase
-              .from('profiles')
-              .select('full_name')
-              .eq('user_id', message.sender_id)
-              .single();
-
-            const senderName = sender?.full_name || 'Quelqu\'un';
-
-            await showLocalNotification('Nouveau message', {
-              body: `${senderName}: ${message.content.substring(0, 100)}`,
-              tag: 'message',
-              data: {
-                type: 'message',
-                senderId: message.sender_id,
-                url: '/messages',
-              },
-            });
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(callsChannel);
-      supabase.removeChannel(messagesChannel);
-    };
-  }, [user, showLocalNotification]);
-
-  return { requestPermission, showLocalNotification };
+  return { permission, busy, enableNotifications, supported: pushSupported() };
 };
