@@ -112,9 +112,24 @@ Deno.serve(async (req: Request) => {
       return json({ error: data.message || 'Erreur PawaPay' }, res.status);
     }
 
+    const finalDepositId = data.depositId || depositId;
+
+    // Lier la transaction à ce paiement pour que le rappel PawaPay la retrouve
+    if (typeof body.transactionId === 'string' && body.transactionId) {
+      const admin = createClient(
+        Deno.env.get('SUPABASE_URL') ?? '',
+        Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+      );
+      await admin
+        .from('transactions')
+        .update({ deposit_id: finalDepositId })
+        .eq('id', body.transactionId)
+        .eq('buyer_id', user.id);
+    }
+
     return json({
       status: data.status || 'ACCEPTED',
-      depositId: data.depositId || depositId,
+      depositId: finalDepositId,
       redirectUrl: data.redirectUrl,
     });
   } catch (error) {

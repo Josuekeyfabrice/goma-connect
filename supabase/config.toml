@@ -1,4 +1,7 @@
-project_id = "ujqnkrmjodalsdghwmpw"
+project_id = "gokvroabolkdjtbczicd"
 
 [functions.pawapay]
 verify_jwt = true
+
+[functions.pawapay-callback]
+verify_jwt = false

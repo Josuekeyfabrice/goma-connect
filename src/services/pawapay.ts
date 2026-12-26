@@ -22,10 +22,11 @@ export const pawapayService = {
   initiatePayment: async (
     amount: number,
     phoneNumber: string,
-    description: string
+    description: string,
+    transactionId?: string
   ): Promise<PaymentResponse> => {
     const { data, error } = await supabase.functions.invoke('pawapay', {
-      body: { action: 'initiate', amount, phoneNumber, description },
+      body: { action: 'initiate', amount, phoneNumber, description, transactionId },
     });
 
     if (error) {
