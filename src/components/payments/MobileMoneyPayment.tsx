@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Loader2, CheckCircle2, AlertCircle, Phone } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { pawapayService } from '@/services/pawapay';
+import { pawapayService, type MobileMoneyNetwork } from '@/services/pawapay';
 
 interface MobileMoneyPaymentProps {
   amount: number;
@@ -26,6 +26,12 @@ interface MobileMoneyPaymentProps {
 const POLL_INTERVAL_MS = 4000;
 const MAX_ATTEMPTS = 45;
 
+const NETWORKS: { id: MobileMoneyNetwork; name: string; hint: string; color: string }[] = [
+  { id: 'VODACOM_MPESA_COD', name: 'Vodacom / M-Pesa', hint: '081, 082, 083', color: 'bg-red-600' },
+  { id: 'AIRTEL_COD', name: 'Airtel Money', hint: '097, 098, 099', color: 'bg-red-500' },
+  { id: 'ORANGE_COD', name: 'Orange Money', hint: '088, 089, 090', color: 'bg-orange-500' },
+];
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const MobileMoneyPayment = ({
@@ -37,6 +43,7 @@ export const MobileMoneyPayment = ({
 }: MobileMoneyPaymentProps) => {
   const { toast } = useToast();
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [network, setNetwork] = useState<MobileMoneyNetwork | null>(null);
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<'input' | 'processing' | 'success' | 'error'>('input');
   const [depositId, setDepositId] = useState('');
@@ -45,6 +52,14 @@ export const MobileMoneyPayment = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
+    if (!network) {
+      toast({
+        title: 'Choisissez votre réseau',
+        description: 'Sélectionnez Vodacom / M-Pesa, Airtel Money ou Orange Money.',
+        variant: 'destructive',
+      });
+      return;
+    }
     setLoading(true);
     setErrorMessage('');
     setStep('processing');
@@ -60,7 +75,8 @@ export const MobileMoneyPayment = ({
         amount,
         phoneNumber,
         description,
-        transactionId
+        transactionId,
+        network
       );
       setDepositId(response.depositId);
 
@@ -123,7 +139,7 @@ export const MobileMoneyPayment = ({
 
   return (
     <Dialog open={true} onOpenChange={(open) => { if (!open && !loading) onCancel?.(); }}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Paiement Mobile Money</DialogTitle>
           <DialogDescription>
@@ -134,6 +150,36 @@ export const MobileMoneyPayment = ({
         <div className="space-y-6 py-4">
           {step === 'input' && (
             <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-2">
+                <Label>Choisissez votre réseau</Label>
+                <div className="grid grid-cols-1 gap-2">
+                  {NETWORKS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setNetwork(item.id)}
+                      disabled={loading}
+                      className={`flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all ${
+                        network === item.id
+                          ? 'border-primary bg-primary/10'
+                          : 'border-border hover:border-primary/40'
+                      }`}
+                    >
+                      <span className={`h-9 w-9 rounded-full flex items-center justify-center text-white text-xs font-bold ${item.color}`}>
+                        {item.name.charAt(0)}
+                      </span>
+                      <span className="flex-1">
+                        <span className="block font-semibold text-sm">{item.name}</span>
+                        <span className="block text-xs text-muted-foreground">{item.hint}</span>
+                      </span>
+                      {network === item.id && (
+                        <CheckCircle2 className="h-5 w-5 text-primary" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="space-y-2">
                 <Label htmlFor="phone">Numéro de téléphone</Label>
                 <div className="relative">
@@ -149,8 +195,7 @@ export const MobileMoneyPayment = ({
                   />
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Entrez le numéro de votre compte Mobile Money : Vodacom (081, 082, 083),
-                  Airtel (097, 098, 099) ou Orange (088, 089, 090).
+                  Entrez le numéro de votre compte Mobile Money pour le réseau choisi.
                 </p>
               </div>
 
@@ -173,7 +218,7 @@ export const MobileMoneyPayment = ({
                 </Button>
                 <Button
                   type="submit"
-                  disabled={loading || !phoneNumber}
+                  disabled={loading || !phoneNumber || !network}
                   className="flex-1 gradient-primary text-white"
                 >
                   {loading ? (

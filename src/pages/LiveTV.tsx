@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { Button } from '@/components/ui/button';
@@ -18,12 +18,15 @@ import {
   X,
   Info,
   Volume2,
-  Maximize
+  Maximize,
+  Loader2,
+  RefreshCw,
+  AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useToast } from '@/hooks/use-toast';
 import { tmdbService, type TmdbMedia } from '@/services/tmdb';
-import { iptvService, IPTV_SERVERS } from '@/services/iptv';
+import { iptvService, IPTV_SERVERS, type XtreamLiveChannel } from '@/services/iptv';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
@@ -49,6 +52,10 @@ const LiveTV = () => {
   const [playerUrl, setPlayerUrl] = useState<string | null>(null);
   const [season, setSeason] = useState(1);
   const [episode, setEpisode] = useState(1);
+  const [premiumChannels, setPremiumChannels] = useState<XtreamLiveChannel[]>([]);
+  const [premiumLoading, setPremiumLoading] = useState(false);
+  const [premiumError, setPremiumError] = useState('');
+  const [premiumConfig, setPremiumConfig] = useState(IPTV_SERVERS[0]);
 
   const channels = [
     { id: 1, name: "France 24", category: "Infos", url: "https://dash4.antik.sk/live/test_france24_france/playlist.m3u8", color: "bg-blue-600", isYoutube: false },
@@ -168,21 +175,58 @@ const LiveTV = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const playPremiumChannel = (streamId: string, name: string) => {
+  // Charge la vraie liste des chaînes premium depuis le serveur IPTV
+  const loadPremiumChannels = useCallback(async () => {
+    setPremiumLoading(true);
+    setPremiumError('');
+    try {
+      if (IPTV_SERVERS.length === 0) {
+        throw new Error('Aucun serveur IPTV configuré');
+      }
+      let lastError: unknown = null;
+      for (const config of IPTV_SERVERS) {
+        try {
+          const list = await iptvService.fetchLiveChannels(config, 120);
+          setPremiumConfig(config);
+          setPremiumChannels(list);
+          setPremiumLoading(false);
+          return;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      throw lastError || new Error('Serveur IPTV indisponible');
+    } catch (error) {
+      console.error('Erreur IPTV Premium:', error);
+      setPremiumError(
+        "Le serveur IPTV ne répond pas pour le moment. Vérifiez votre abonnement, puis réessayez."
+      );
+    } finally {
+      setPremiumLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'premium' && premiumChannels.length === 0 && !premiumLoading && !premiumError) {
+      loadPremiumChannels();
+    }
+  }, [activeTab, premiumChannels.length, premiumLoading, premiumError, loadPremiumChannels]);
+
+  const playPremiumChannel = (streamId: string | number, name: string) => {
     if (isLocked && !hasPass) {
       setShowPaywall(true);
       return;
     }
-    const config = IPTV_SERVERS[0]; // Utilise le premier serveur par défaut
+    const config = premiumConfig || IPTV_SERVERS[0];
     if (!config) {
       toast({
         title: "Chaînes premium non configurées",
-        description: "Ajoutez VITE_IPTV_URL, VITE_IPTV_USERNAME et VITE_IPTV_PASSWORD dans le fichier .env",
+        description: "Le serveur IPTV n'est pas configuré.",
         variant: "destructive",
       });
       return;
     }
-    const url = iptvService.getStreamUrl(config, streamId);
+    const url = iptvService.getStreamUrl(config, String(streamId));
     setCurrentChannel({ id: Date.now(), name, category: "Premium", url, color: "bg-purple-600", isYoutube: false });
     setPlayerUrl(null); // S'assurer qu'on utilise le lecteur HLS
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -396,39 +440,64 @@ const LiveTV = () => {
                   Accès VIP Xtream
                 </Badge>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                {[
-                  { id: 'canal_plus', name: "Canal+ Sport", streamId: "12345" }, // IDs fictifs pour l'exemple, à remplacer par les vrais IDs du serveur
-                  { id: 'bein_sport', name: "beIN Sports 1", streamId: "67890" },
-                  { id: 'tf1_premium', name: "TF1 HD", streamId: "11223" },
-                  { id: 'm6_premium', name: "M6 HD", streamId: "44556" },
-                  { id: 'national_geo', name: "National Geo", streamId: "77889" },
-                  { id: 'disney_ch', name: "Disney Channel", streamId: "99001" },
-                ].map((channel) => (
-                  <motion.div 
-                    key={channel.id}
-                    whileHover={{ scale: 1.05, y: -5 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => playPremiumChannel(channel.streamId, channel.name)}
-                    className="p-6 rounded-[2rem] cursor-pointer border-2 border-purple-500/10 bg-purple-500/5 hover:bg-purple-500/10 transition-all shadow-xl"
-                  >
-                    <div className="flex items-center gap-5">
-                      <div className="h-16 w-16 rounded-2xl flex items-center justify-center text-white font-black text-2xl shadow-2xl bg-purple-600">
-                        {channel.name.charAt(0)}
-                      </div>
-                      <div>
-                        <p className="font-black text-lg">{channel.name}</p>
-                        <p className="text-sm text-purple-400 font-medium">PREMIUM HD</p>
-                      </div>
-                    </div>
-                  </motion.div>
-                ))}
-              </div>
-              <div className="bg-purple-900/20 border border-purple-500/20 p-6 rounded-[2rem] mt-8">
-                <p className="text-center text-purple-300 font-bold">
-                  Note : Les chaînes premium nécessitent un abonnement actif. Contactez le support pour activer votre accès Xtream Codes.
-                </p>
-              </div>
+              {premiumLoading && (
+                <div className="flex flex-col items-center justify-center py-16 gap-4">
+                  <Loader2 className="h-10 w-10 animate-spin text-purple-400" />
+                  <p className="text-gray-400">Chargement des chaînes premium...</p>
+                </div>
+              )}
+
+              {!premiumLoading && premiumError && (
+                <div className="bg-purple-900/20 border border-purple-500/20 p-8 rounded-[2rem] text-center space-y-4">
+                  <AlertCircle className="h-10 w-10 text-yellow-400 mx-auto" />
+                  <p className="text-purple-200 font-bold">{premiumError}</p>
+                  <Button onClick={loadPremiumChannels} variant="outline" className="gap-2">
+                    <RefreshCw className="h-4 w-4" /> Réessayer
+                  </Button>
+                </div>
+              )}
+
+              {!premiumLoading && !premiumError && (
+                <div className="space-y-8">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                    {premiumChannels.map((channel) => (
+                      <motion.div 
+                        key={channel.stream_id}
+                        whileHover={{ scale: 1.05, y: -5 }}
+                        whileTap={{ scale: 0.95 }}
+                        onClick={() => playPremiumChannel(channel.stream_id, channel.name)}
+                        className="p-6 rounded-[2rem] cursor-pointer border-2 border-purple-500/10 bg-purple-500/5 hover:bg-purple-500/10 transition-all shadow-xl"
+                      >
+                        <div className="flex items-center gap-5">
+                          {channel.stream_icon ? (
+                            <img
+                              src={channel.stream_icon}
+                              alt={channel.name}
+                              className="h-16 w-16 rounded-2xl object-cover shadow-2xl bg-purple-600"
+                              onError={(event) => {
+                                event.currentTarget.style.display = 'none';
+                              }}
+                            />
+                          ) : (
+                            <div className="h-16 w-16 rounded-2xl flex items-center justify-center text-white font-black text-2xl shadow-2xl bg-purple-600">
+                              {channel.name.charAt(0)}
+                            </div>
+                          )}
+                          <div>
+                            <p className="font-black text-lg">{channel.name}</p>
+                            <p className="text-sm text-purple-400 font-medium">PREMIUM HD</p>
+                          </div>
+                        </div>
+                      </motion.div>
+                    ))}
+                  </div>
+                  <div className="bg-purple-900/20 border border-purple-500/20 p-6 rounded-[2rem] mt-8">
+                    <p className="text-center text-purple-300 font-bold">
+                      Note : Les chaînes premium nécessitent un abonnement actif. Contactez le support pour activer votre accès Xtream Codes.
+                    </p>
+                  </div>
+                </div>
+              )}
             </TabsContent>
           </Tabs>
         </div>

@@ -9,6 +9,9 @@
  */
 import { supabase } from '@/integrations/supabase/client';
 
+/** Réseaux Mobile Money acceptés en RDC (codes PawaPay) */
+export type MobileMoneyNetwork = 'VODACOM_MPESA_COD' | 'AIRTEL_COD' | 'ORANGE_COD';
+
 export interface PaymentResponse {
   status: string;
   depositId: string;
@@ -23,10 +26,11 @@ export const pawapayService = {
     amount: number,
     phoneNumber: string,
     description: string,
-    transactionId?: string
+    transactionId?: string,
+    correspondent?: MobileMoneyNetwork
   ): Promise<PaymentResponse> => {
     const { data, error } = await supabase.functions.invoke('pawapay', {
-      body: { action: 'initiate', amount, phoneNumber, description, transactionId },
+      body: { action: 'initiate', amount, phoneNumber, description, transactionId, correspondent },
     });
 
     if (error) {

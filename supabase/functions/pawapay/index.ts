@@ -33,11 +33,18 @@ const normalizePhone = (phone: string): string | null => {
   return null;
 };
 
+// Réseaux Mobile Money disponibles en RDC sur PawaPay
+const ALLOWED_CORRESPONDENTS = new Set([
+  'VODACOM_MPESA_COD', // Vodacom M-Pesa
+  'AIRTEL_COD',        // Airtel Money
+  'ORANGE_COD',        // Orange Money
+]);
+
 // Devine le réseau Mobile Money à partir du numéro (RDC, indicatif 243)
 const detectCorrespondent = (msisdn: string): string => {
   const local = msisdn.startsWith('243') ? msisdn.slice(3) : msisdn;
   if (/^(81|82|83)/.test(local)) return 'VODACOM_MPESA_COD';
-  if (/^(97|98|99)/.test(local)) return 'AIRTEL_OAPI_COD';
+  if (/^(97|98|99)/.test(local)) return 'AIRTEL_COD';
   if (/^(88|89|90)/.test(local)) return 'ORANGE_COD';
   return Deno.env.get('PAWAPAY_CORRESPONDENT') || 'VODACOM_MPESA_COD';
 };
@@ -108,6 +115,7 @@ Deno.serve(async (req: Request) => {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
+        console.error('PawaPay statut échoué:', res.status, JSON.stringify(data));
         const message = data && !Array.isArray(data) ? data.message : null;
         return json({ error: message || 'Erreur PawaPay' }, res.status);
       }
@@ -131,12 +139,24 @@ Deno.serve(async (req: Request) => {
       return json({ error: 'Numéro de téléphone invalide' }, 400);
     }
 
+    // Le client choisit son réseau dans l'application.
+    // Sinon on le devine partir du numéro de téléphone.
+    const requested = typeof body.correspondent === 'string' ? body.correspondent : '';
+    const correspondent = ALLOWED_CORRESPONDENTS.has(requested)
+      ? requested
+      : detectCorrespondent(msisdn);
+
+    const currency = Deno.env.get('PAWAPAY_CURRENCY') || 'USD';
+    // Numéro masqué dans les logs (jamais le numéro complet).
+    const maskedPhone = `${msisdn.slice(0, 5)}****${msisdn.slice(-2)}`;
+    console.log('PawaPay demande de paiement:', { correspondent, currency, amount, phone: maskedPhone });
+
     const depositId = crypto.randomUUID();
     const payload = {
       depositId,
       amount: amount.toFixed(2),
-      currency: Deno.env.get('PAWAPAY_CURRENCY') || 'USD',
-      correspondent: detectCorrespondent(msisdn),
+      currency,
+      correspondent,
       payer: {
         type: 'MSISDN',
         address: { value: msisdn },
@@ -152,8 +172,11 @@ Deno.serve(async (req: Request) => {
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
+      console.error('PawaPay a refusé la demande:', res.status, JSON.stringify(data));
       return json({ error: data.message || 'Erreur PawaPay' }, res.status);
     }
+
+    console.log('PawaPay a accepté la demande:', data.status || 'ACCEPTED', data.depositId || depositId);
 
     const finalDepositId = data.depositId || depositId;
 
