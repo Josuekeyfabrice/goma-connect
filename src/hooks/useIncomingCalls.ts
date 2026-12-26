@@ -21,33 +21,34 @@ export const useIncomingCalls = (userId: string | null): UseIncomingCallsReturn 
   const [error, setError] = useState<Error | null>(null);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const isMountedRef = useRef(true);
+  const incomingIdRef = useRef<string | null>(null);
 
   // Subscribe to incoming calls
   useEffect(() => {
     if (!userId) return;
+    isMountedRef.current = true;
 
     const handleNewCall = async (call: CallType) => {
       if (!isMountedRef.current) return;
+      if (!call || call.status !== 'pending') return;
+      if (incomingIdRef.current === call.id) return; // Already shown (broadcast + database event)
+
+      incomingIdRef.current = call.id;
+      setIncomingCall({ ...call });
+
       try {
-        const { data: callerProfile, error: profileError } = await supabase
+        const { data: callerProfile } = await supabase
           .from('profiles')
           .select('*')
           .eq('user_id', call.caller_id)
           .single();
 
-        if (profileError) throw profileError;
-
-        if (isMountedRef.current) {
-          setIncomingCall({
-            ...call,
-            caller: callerProfile,
-          });
+        if (!isMountedRef.current) return;
+        if (callerProfile) {
+          setIncomingCall((prev) => (prev && prev.id === call.id ? { ...call, caller: callerProfile } : prev));
         }
       } catch (err) {
         console.error('Error fetching caller profile:', err);
-        if (isMountedRef.current) {
-          setIncomingCall(call as IncomingCall);
-        }
       }
     };
 
@@ -57,8 +58,8 @@ export const useIncomingCalls = (userId: string | null): UseIncomingCallsReturn 
         'broadcast',
         { event: 'new-call' },
         ({ payload }) => {
-          if (payload.receiver_id === userId) {
-            handleNewCall(payload);
+          if (payload && payload.receiver_id === userId) {
+            handleNewCall(payload as CallType);
           }
         }
       )
@@ -68,9 +69,14 @@ export const useIncomingCalls = (userId: string | null): UseIncomingCallsReturn 
           event: 'INSERT',
           schema: 'public',
           table: 'calls',
-          filter: `receiver_id=eq.${userId},status=eq.pending`,
+          filter: `receiver_id=eq.${userId}`,
         },
-        (payload) => handleNewCall(payload.new as CallType)
+        (payload) => {
+          const newCall = payload.new as CallType;
+          if (newCall.status === 'pending') {
+            handleNewCall(newCall);
+          }
+        }
       )
       .on(
         'postgres_changes',
@@ -82,16 +88,10 @@ export const useIncomingCalls = (userId: string | null): UseIncomingCallsReturn 
         },
         (payload) => {
           if (!isMountedRef.current) return;
-
           const updatedCall = payload.new as CallType;
-
-          // Clear incoming call if it's no longer pending
-          if (
-            incomingCall &&
-            incomingCall.id === updatedCall.id &&
-            updatedCall.status !== 'pending'
-          ) {
-            setIncomingCall(null);
+          if (updatedCall.status !== 'pending') {
+            incomingIdRef.current = null;
+            setIncomingCall((prev) => (prev && prev.id === updatedCall.id ? null : prev));
           }
         }
       )
@@ -100,10 +100,11 @@ export const useIncomingCalls = (userId: string | null): UseIncomingCallsReturn 
     channelRef.current = channel;
 
     return () => {
+      isMountedRef.current = false;
       supabase.removeChannel(channel);
       channelRef.current = null;
     };
-  }, [userId, incomingCall?.id]);
+  }, [userId]);
 
   const acceptCall = useCallback(async () => {
     if (!incomingCall) {
@@ -124,6 +125,7 @@ export const useIncomingCalls = (userId: string | null): UseIncomingCallsReturn 
 
       if (updateError) throw updateError;
 
+      incomingIdRef.current = null;
       if (isMountedRef.current) {
         setIncomingCall(null);
       }
@@ -151,11 +153,12 @@ export const useIncomingCalls = (userId: string | null): UseIncomingCallsReturn 
 
       const { error: updateError } = await supabase
         .from('calls')
-        .update({ status: 'rejected' })
+        .update({ status: 'rejected', ended_at: new Date().toISOString() })
         .eq('id', incomingCall.id);
 
       if (updateError) throw updateError;
 
+      incomingIdRef.current = null;
       if (isMountedRef.current) {
         setIncomingCall(null);
       }
@@ -173,6 +176,7 @@ export const useIncomingCalls = (userId: string | null): UseIncomingCallsReturn 
   }, [incomingCall]);
 
   const clearIncomingCall = useCallback(() => {
+    incomingIdRef.current = null;
     setIncomingCall(null);
   }, []);
 

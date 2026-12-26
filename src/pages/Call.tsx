@@ -13,14 +13,17 @@ import type { Profile, Call as CallType } from '@/types/database';
 
 const MAX_RECONNECTION_ATTEMPTS = 3;
 const RECONNECTION_DELAY = 2000;
+const CALL_TIMEOUT_MS = 45000;
+const OFFER_RESEND_MS = 2500;
 
 const Call = () => {
   const { userId } = useParams<{ userId: string }>();
   const [searchParams] = useSearchParams();
-  const callType = searchParams.get('type') as 'voice' | 'video' || 'voice';
+  const callType = (searchParams.get('type') === 'video' ? 'video' : 'voice') as 'voice' | 'video';
   const incomingCallId = searchParams.get('callId');
-  
+
   const { user } = useAuth();
+  const myId = user?.id ?? null;
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -42,8 +45,18 @@ const Call = () => {
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const signalingRef = useRef<WebRTCSignaling | null>(null);
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
-  const hasCreatedOfferRef = useRef(false);
-  const isReconnectingRef = useRef(false);
+  const pendingOfferRef = useRef<RTCSessionDescriptionInit | null>(null);
+  const callIdRef = useRef<string | null>(null);
+  const isInitiatorRef = useRef(!incomingCallId);
+  const answerSentRef = useRef(false);
+  const answeredRef = useRef(false);
+  const acceptedRef = useRef(false);
+  const endedRef = useRef(false);
+  const reconnectingRef = useRef(false);
+  const reconnectionAttemptsRef = useRef(0);
+  const offerRetryTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const ringTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initWebRTCRef = useRef<((isInitiator: boolean, callId: string) => Promise<void>) | null>(null);
 
   // Connection quality monitoring
   const connectionQuality = useConnectionQuality({
@@ -51,183 +64,209 @@ const Call = () => {
     enabled: callStatus === 'connected',
   });
 
+  const stopOfferRetries = useCallback(() => {
+    if (offerRetryTimerRef.current) {
+      clearInterval(offerRetryTimerRef.current);
+      offerRetryTimerRef.current = null;
+    }
+  }, []);
+
+  const clearRingTimeout = useCallback(() => {
+    if (ringTimeoutRef.current) {
+      clearTimeout(ringTimeoutRef.current);
+      ringTimeoutRef.current = null;
+    }
+  }, []);
+
+  const cleanup = useCallback(() => {
+    stopOfferRetries();
+    clearRingTimeout();
+    localStreamRef.current?.getTracks().forEach(track => track.stop());
+    localStreamRef.current = null;
+    remoteStreamRef.current = null;
+
+    if (peerConnectionRef.current) {
+      try {
+        peerConnectionRef.current.close();
+      } catch (e) {
+        console.log('Error closing peer connection:', e);
+      }
+      peerConnectionRef.current = null;
+    }
+
+    signalingRef.current?.disconnect();
+    signalingRef.current = null;
+
+    pendingCandidatesRef.current = [];
+    pendingOfferRef.current = null;
+    answerSentRef.current = false;
+    answeredRef.current = false;
+    reconnectingRef.current = false;
+  }, [stopOfferRetries, clearRingTimeout]);
+
+  const flushPendingCandidates = useCallback(async (pc: RTCPeerConnection) => {
+    const list = pendingCandidatesRef.current;
+    pendingCandidatesRef.current = [];
+    for (const candidate of list) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (e) {
+        console.error('Error adding pending ICE candidate:', e);
+      }
+    }
+  }, []);
+
+  const resendOfferIfPossible = useCallback(async () => {
+    const pc = peerConnectionRef.current;
+    const sig = signalingRef.current;
+    if (!pc || !sig || !isInitiatorRef.current || answeredRef.current) return;
+    if (pc.localDescription && pc.localDescription.type === 'offer') {
+      await sig.sendOffer(pc.localDescription);
+    }
+  }, []);
+
   // Handle incoming signaling messages
   const handleSignalingMessage = useCallback(async (message: SignalingMessage) => {
+    if (endedRef.current) return;
     const pc = peerConnectionRef.current;
-    
-    console.log('Handling signaling message:', message.type, 'PC exists:', !!pc, 'PC state:', pc?.signalingState);
 
-    // Queue ICE candidates if no peer connection yet
+    if (message.type === 'call-ended') {
+      endedRef.current = true;
+      setCallStatus('ended');
+      cleanup();
+      toast({ title: 'Appel terminé', description: "L'autre personne a raccroché." });
+      setTimeout(() => navigate('/messages'), 1200);
+      return;
+    }
+
+    // The other side is ready to receive the offer: send it again
+    if (message.type === 'ready') {
+      await resendOfferIfPossible();
+      return;
+    }
+
+    if (message.type === 'ice-candidate') {
+      const candidate = message.payload as RTCIceCandidateInit;
+      if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        } catch (e) {
+          console.error('Error adding ICE candidate:', e);
+        }
+      } else {
+        pendingCandidatesRef.current.push(candidate);
+      }
+      return;
+    }
+
     if (!pc) {
-      console.log('No peer connection yet');
-      if (message.type === 'ice-candidate') {
-        console.log('Queuing ICE candidate for later');
-        pendingCandidatesRef.current.push(message.payload as RTCIceCandidateInit);
+      // Keep the offer if it arrives before the call is set up
+      if (message.type === 'offer') {
+        pendingOfferRef.current = message.payload as RTCSessionDescriptionInit;
       }
       return;
     }
 
     try {
       if (message.type === 'offer') {
-        console.log('Processing offer, current signaling state:', pc.signalingState);
-        
-        // Handle glare: if we also sent an offer, use polite peer strategy
-        if (pc.signalingState !== 'stable') {
-          console.log('Not in stable state for offer, current state:', pc.signalingState);
-          // We're not the polite peer if we're the initiator, so ignore this offer
+        if (isInitiatorRef.current) return; // The caller does not handle offers
+        const offer = message.payload as RTCSessionDescriptionInit;
+
+        // The caller sends the offer again until it gets the answer.
+        // If we already answered, send the answer again.
+        if (answerSentRef.current && pc.localDescription) {
+          await signalingRef.current?.sendAnswer(pc.localDescription);
           return;
         }
-        
-        await pc.setRemoteDescription(new RTCSessionDescription(message.payload as RTCSessionDescriptionInit));
-        console.log('Remote description (offer) set successfully');
-        
-        // Add any queued ICE candidates now
-        console.log('Adding', pendingCandidatesRef.current.length, 'pending ICE candidates');
-        for (const candidate of pendingCandidatesRef.current) {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(candidate));
-            console.log('Added pending ICE candidate');
-          } catch (e) {
-            console.error('Error adding pending ICE candidate:', e);
-          }
-        }
-        pendingCandidatesRef.current = [];
-        
-        // Create and send answer
-        console.log('Creating answer...');
+        if (pc.signalingState !== 'stable') return;
+
+        await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        await flushPendingCandidates(pc);
+
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        console.log('Local description (answer) set, sending...');
-        await signalingRef.current?.sendAnswer(answer);
-        console.log('Answer sent successfully');
-        
+        answerSentRef.current = true;
+        await signalingRef.current?.sendAnswer(pc.localDescription ?? answer);
       } else if (message.type === 'answer') {
-        console.log('Processing answer, current signaling state:', pc.signalingState);
-        
-        if (pc.signalingState !== 'have-local-offer') {
-          console.log('Not waiting for answer, ignoring. State:', pc.signalingState);
-          return;
-        }
-        
+        if (!isInitiatorRef.current || answeredRef.current) return;
+        if (pc.signalingState !== 'have-local-offer') return;
+
         await pc.setRemoteDescription(new RTCSessionDescription(message.payload as RTCSessionDescriptionInit));
-        console.log('Remote description (answer) set successfully');
-        
-        // Add any queued ICE candidates
-        console.log('Adding', pendingCandidatesRef.current.length, 'pending ICE candidates after answer');
-        for (const candidate of pendingCandidatesRef.current) {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(candidate));
-            console.log('Added pending ICE candidate');
-          } catch (e) {
-            console.error('Error adding pending ICE candidate:', e);
-          }
-        }
-        pendingCandidatesRef.current = [];
-        
-      } else if (message.type === 'ice-candidate') {
-        const candidate = message.payload as RTCIceCandidateInit;
-        
-        if (pc.remoteDescription && pc.remoteDescription.type) {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(candidate));
-            console.log('Added ICE candidate:', candidate.candidate?.split(' ')[7]); // Log candidate type
-          } catch (e) {
-            console.error('Error adding ICE candidate:', e);
-          }
-        } else {
-          console.log('Remote description not set yet, queuing ICE candidate');
-          pendingCandidatesRef.current.push(candidate);
-        }
+        answeredRef.current = true;
+        stopOfferRetries();
+        await flushPendingCandidates(pc);
       }
     } catch (error) {
       console.error('Error handling signaling message:', error);
     }
-  }, []);
+  }, [navigate, toast, cleanup, stopOfferRetries, flushPendingCandidates, resendOfferIfPossible]);
 
   // Reconnection logic
   const attemptReconnection = useCallback(async () => {
-    if (isReconnectingRef.current || reconnectionAttempts >= MAX_RECONNECTION_ATTEMPTS) {
-      console.log('Max reconnection attempts reached or already reconnecting');
-      return false;
+    if (reconnectingRef.current || reconnectionAttemptsRef.current >= MAX_RECONNECTION_ATTEMPTS) {
+      return;
     }
+    const callId = callIdRef.current;
+    if (!callId || endedRef.current) return;
 
-    isReconnectingRef.current = true;
+    reconnectingRef.current = true;
+    reconnectionAttemptsRef.current += 1;
+    setReconnectionAttempts(reconnectionAttemptsRef.current);
     setCallStatus('reconnecting');
-    setReconnectionAttempts(prev => prev + 1);
-
-    console.log(`Attempting reconnection ${reconnectionAttempts + 1}/${MAX_RECONNECTION_ATTEMPTS}`);
 
     try {
-      // Close existing connection
+      stopOfferRetries();
       if (peerConnectionRef.current) {
-        peerConnectionRef.current.close();
+        try {
+          peerConnectionRef.current.close();
+        } catch (e) {
+          console.log('Error closing peer connection:', e);
+        }
         peerConnectionRef.current = null;
       }
+      pendingCandidatesRef.current = [];
+      pendingOfferRef.current = null;
+      answerSentRef.current = false;
+      answeredRef.current = false;
 
-      // Wait before reconnecting
       await new Promise(resolve => setTimeout(resolve, RECONNECTION_DELAY));
 
-      // Reinitialize WebRTC
-      if (call) {
-        hasCreatedOfferRef.current = false;
-        await initWebRTC(!incomingCallId, call.id);
-        
-        toast({
-          title: "Reconnexion réussie",
-          description: "La connexion a été rétablie",
-        });
-        
-        isReconnectingRef.current = false;
-        return true;
+      const init = initWebRTCRef.current;
+      if (init) {
+        await init(isInitiatorRef.current, callId);
       }
     } catch (error) {
       console.error('Reconnection failed:', error);
     }
 
-    isReconnectingRef.current = false;
-    return false;
-  }, [reconnectionAttempts, call, incomingCallId, toast]);
+    reconnectingRef.current = false;
+  }, [stopOfferRetries]);
 
   // Initialize WebRTC
   const initWebRTC = useCallback(async (isInitiator: boolean, callId: string) => {
-    if (!user || !userId) {
-      console.error('Missing user or userId');
-      return;
-    }
-    
-    if (peerConnectionRef.current && !isReconnectingRef.current) {
-      console.log('WebRTC already initialized');
-      return;
-    }
+    if (!myId || !userId) return;
+    if (peerConnectionRef.current) return;
 
-    console.log('Initializing WebRTC, isInitiator:', isInitiator, 'callId:', callId);
-    setCallStatus('connecting');
+    isInitiatorRef.current = isInitiator;
+    callIdRef.current = callId;
+    setCallStatus(isInitiator && !acceptedRef.current ? 'ringing' : 'connecting');
 
     try {
-      // Cleanup any existing signaling first
+      // Signaling channel first
       if (signalingRef.current) {
         signalingRef.current.disconnect();
         signalingRef.current = null;
       }
+      const sig = new WebRTCSignaling(callId, myId, userId, handleSignalingMessage);
+      signalingRef.current = sig;
 
-      // First, set up signaling channel and wait for it to be ready
-      signalingRef.current = new WebRTCSignaling(
-        callId,
-        user.id,
-        userId,
-        handleSignalingMessage
-      );
-      
-      console.log('Attempting to connect to signaling server...');
-      const signalingConnected = await signalingRef.current.connect();
-      
+      const signalingConnected = await sig.connect();
       if (!signalingConnected) {
-        throw new Error('Impossible de se connecter au serveur de signalisation. Vérifiez votre connexion internet.');
+        throw new Error('Connexion au serveur d\'appels impossible. Vérifiez votre connexion internet.');
       }
-      console.log('Signaling channel connected successfully');
 
-      // Now get media
-      const constraints = {
+      // Microphone and camera
+      const constraints: MediaStreamConstraints = {
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
@@ -237,7 +276,7 @@ const Call = () => {
           width: { ideal: 1280, max: 1920 },
           height: { ideal: 720, max: 1080 },
           facingMode: 'user',
-          frameRate: { ideal: 30, max: 30 }
+          frameRate: { ideal: 30, max: 30 },
         } : false,
       };
 
@@ -245,39 +284,42 @@ const Call = () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia(constraints);
       } catch (e) {
-        console.error('Failed to get media with ideal constraints, trying fallback', e);
+        console.warn('Media access with ideal settings failed, trying fallback', e);
         try {
           stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callType === 'video' });
         } catch (e2) {
-          console.error('Failed to get media with fallback constraints', e2);
-          throw new Error("Impossible d'accéder au microphone. Veuillez autoriser l'accès.");
+          if (callType === 'video') {
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+              setIsVideoEnabled(false);
+              toast({
+                title: 'Caméra indisponible',
+                description: "L'appel continue en audio seulement.",
+              });
+            } catch (e3) {
+              throw new Error("Impossible d'accéder au microphone. Autorisez le micro dans votre navigateur, puis réessayez.");
+            }
+          } else {
+            throw new Error("Impossible d'accéder au microphone. Autorisez le micro dans votre navigateur, puis réessayez.");
+          }
         }
       }
       localStreamRef.current = stream;
-      
+
       if (localVideoRef.current && callType === 'video') {
         localVideoRef.current.srcObject = stream;
         localVideoRef.current.muted = true;
       }
 
-      const configuration = getRTCConfiguration();
-      console.log('Using RTC configuration with', configuration.iceServers?.length, 'ICE servers');
-      
-      const pc = new RTCPeerConnection(configuration);
+      const pc = new RTCPeerConnection(getRTCConfiguration());
       peerConnectionRef.current = pc;
-
       remoteStreamRef.current = new MediaStream();
 
-      // Add local tracks to connection
       stream.getTracks().forEach(track => {
-        console.log('Adding local track:', track.kind);
         pc.addTrack(track, stream);
       });
 
-      // Handle incoming remote tracks
       pc.ontrack = (event) => {
-        console.log('Received remote track:', event.track.kind, 'readyState:', event.track.readyState);
-        
         if (event.streams && event.streams[0]) {
           remoteStreamRef.current = event.streams[0];
         } else {
@@ -285,12 +327,9 @@ const Call = () => {
           remoteStreamRef.current.addTrack(event.track);
         }
 
-        // Set up video display
         if (remoteVideoRef.current && callType === 'video') {
           remoteVideoRef.current.srcObject = remoteStreamRef.current;
         }
-        
-        // Set up audio playback
         if (remoteAudioRef.current) {
           remoteAudioRef.current.srcObject = remoteStreamRef.current;
           remoteAudioRef.current.play().catch(err => {
@@ -299,111 +338,101 @@ const Call = () => {
         }
       };
 
-      // Send ICE candidates to remote peer
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          console.log('Got local ICE candidate:', event.candidate.type, event.candidate.protocol);
           signalingRef.current?.sendIceCandidate(event.candidate);
-        } else {
-          console.log('ICE gathering complete');
         }
       };
 
-      pc.onicegatheringstatechange = () => {
-        console.log('ICE gathering state:', pc.iceGatheringState);
-      };
-
-      // Monitor connection state changes
       pc.onconnectionstatechange = () => {
-        console.log('Connection state changed to:', pc.connectionState);
         setConnectionState(pc.connectionState);
-        
+
         if (pc.connectionState === 'connected') {
           setCallStatus('connected');
           setIsWebRTCReady(true);
+          reconnectionAttemptsRef.current = 0;
           setReconnectionAttempts(0);
-          
-          // Ensure audio is playing
           if (remoteAudioRef.current && remoteAudioRef.current.srcObject) {
-            remoteAudioRef.current.play().catch(console.log);
+            remoteAudioRef.current.play().catch(() => {});
           }
         } else if (pc.connectionState === 'failed') {
-          console.error('Connection failed, attempting reconnection...');
-          attemptReconnection();
+          void attemptReconnection();
         } else if (pc.connectionState === 'disconnected') {
-          toast({
-            title: "Connexion instable",
-            description: "Tentative de reconnexion...",
-          });
           setTimeout(() => {
-            if (peerConnectionRef.current?.connectionState === 'disconnected') {
-              attemptReconnection();
+            if (peerConnectionRef.current === pc && pc.connectionState === 'disconnected') {
+              void attemptReconnection();
             }
           }, 3000);
         }
       };
 
-      // Also monitor ICE connection state
       pc.oniceconnectionstatechange = () => {
-        console.log('ICE connection state:', pc.iceConnectionState);
-        
         if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
           setCallStatus('connected');
           setIsWebRTCReady(true);
         } else if (pc.iceConnectionState === 'failed') {
-          console.error('ICE connection failed');
-          attemptReconnection();
-        } else if (pc.iceConnectionState === 'checking') {
-          console.log('ICE checking - connection in progress');
+          void attemptReconnection();
         }
       };
 
-      // If we're the initiator, create and send offer
-      if (isInitiator && !hasCreatedOfferRef.current) {
-        hasCreatedOfferRef.current = true;
-        
-        // Wait for signaling to be fully ready
-        await new Promise(resolve => setTimeout(resolve, 500));
-        
-        if (pc.signalingState === 'closed') {
-          console.error('Cannot create offer: PeerConnection is closed');
-          return;
-        }
-
-        console.log('Creating offer...');
+      if (isInitiator) {
         const offer = await pc.createOffer({
           offerToReceiveAudio: true,
           offerToReceiveVideo: callType === 'video',
         });
-        
         await pc.setLocalDescription(offer);
-        console.log('Local description set, sending offer');
-        
-        const offerSent = await signalingRef.current.sendOffer(offer);
-        if (offerSent) {
-          console.log('Offer sent successfully');
-        } else {
-          console.error('Failed to send offer');
+        await sig.sendOffer(pc.localDescription ?? offer);
+
+        // Send the offer again until the answer arrives (the other side may not be ready)
+        stopOfferRetries();
+        offerRetryTimerRef.current = setInterval(() => {
+          void resendOfferIfPossible();
+        }, OFFER_RESEND_MS);
+      } else {
+        // Tell the caller that we are ready to receive the offer
+        await sig.sendReady();
+
+        const queuedOffer = pendingOfferRef.current;
+        if (queuedOffer) {
+          pendingOfferRef.current = null;
+          await handleSignalingMessage({
+            type: 'offer',
+            payload: queuedOffer,
+            from: userId,
+            to: myId,
+            callId,
+          });
         }
       }
-
     } catch (error) {
       console.error('WebRTC initialization error:', error);
-      setCallStatus('ended');
+      if (reconnectingRef.current) {
+        setCallStatus('reconnecting');
+      } else {
+        setCallStatus('ended');
+      }
       toast({
-        title: "Erreur de connexion",
+        title: 'Erreur de connexion',
         description: error instanceof Error ? error.message : "Impossible d'établir la connexion",
-        variant: "destructive",
+        variant: 'destructive',
       });
     }
-  }, [user, userId, callType, handleSignalingMessage, toast, attemptReconnection]);
+  }, [myId, userId, callType, toast, handleSignalingMessage, attemptReconnection, stopOfferRetries, resendOfferIfPossible]);
+
+  initWebRTCRef.current = initWebRTC;
 
   // Initialize call
   useEffect(() => {
-    if (!user || !userId) {
+    if (!myId || !userId) {
       navigate('/messages');
       return;
     }
+
+    let cancelled = false;
+    endedRef.current = false;
+    acceptedRef.current = false;
+    isInitiatorRef.current = !incomingCallId;
+    reconnectionAttemptsRef.current = 0;
 
     const init = async () => {
       const { data: profileData } = await supabase
@@ -412,100 +441,176 @@ const Call = () => {
         .eq('user_id', userId)
         .single();
 
-      if (profileData) {
-        setPartner(profileData as Profile);
+      if (cancelled) return;
+      if (!profileData) {
+        toast({
+          title: 'Utilisateur introuvable',
+          description: "Impossible de trouver cette personne.",
+          variant: 'destructive',
+        });
+        navigate('/messages');
+        return;
       }
+      setPartner(profileData as Profile);
 
       if (incomingCallId) {
+        // Receiver side: the call was accepted in the incoming call dialog
         const { data: callData } = await supabase
           .from('calls')
           .select('*')
           .eq('id', incomingCallId)
           .single();
 
-        if (callData) {
-          setCall(callData as CallType);
-          setCallStatus('ringing');
-        }
-      } else {
-        const { data: callData, error } = await supabase
-          .from('calls')
-          .insert({
-            caller_id: user.id,
-            receiver_id: userId,
-            status: 'pending',
-            call_type: callType,
-          })
-          .select()
-          .single();
-
-        if (error) {
-          toast({
-            title: "Erreur",
-            description: "Impossible d'initier l'appel",
-            variant: "destructive",
-          });
+        if (cancelled) return;
+        if (!callData) {
+          toast({ title: 'Erreur', description: "Cet appel n'existe plus.", variant: 'destructive' });
           navigate('/messages');
           return;
         }
 
-        setCall(callData as CallType);
-        setCallStatus('ringing');
+        const typedCall = callData as CallType;
+        setCall(typedCall);
+        callIdRef.current = typedCall.id;
 
-        // Send broadcast notification for instant call detection
-        const channel = supabase.channel(`incoming-calls-${userId}`);
-        await channel.subscribe(async (status) => {
-          if (status === 'SUBSCRIBED') {
-            await channel.send({
-              type: 'broadcast',
-              event: 'new-call',
-              payload: callData
-            });
-            supabase.removeChannel(channel);
-          }
-        });
-
-        await initWebRTC(true, callData.id);
+        if (typedCall.status === 'accepted') {
+          acceptedRef.current = true;
+          setCallStatus('connecting');
+          await initWebRTCRef.current?.(false, typedCall.id);
+        } else if (typedCall.status === 'pending') {
+          setCallStatus('ringing');
+        } else {
+          endedRef.current = true;
+          setCallStatus('ended');
+          setTimeout(() => navigate('/messages'), 1000);
+        }
+        return;
       }
+
+      // Caller side: create the call
+      const { data: callData, error } = await supabase
+        .from('calls')
+        .insert({
+          caller_id: myId,
+          receiver_id: userId,
+          status: 'pending',
+          call_type: callType,
+        })
+        .select()
+        .single();
+
+      if (cancelled) {
+        if (callData?.id) {
+          supabase.from('calls').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', callData.id);
+        }
+        return;
+      }
+      if (error || !callData) {
+        toast({
+          title: 'Erreur',
+          description: "Impossible d'initier l'appel",
+          variant: 'destructive',
+        });
+        navigate('/messages');
+        return;
+      }
+
+      const typedCall = callData as CallType;
+      setCall(typedCall);
+      callIdRef.current = typedCall.id;
+      setCallStatus('ringing');
+
+      // Instant notification for the receiver
+      const channel = supabase.channel(`incoming-calls-${userId}`);
+      channel.subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await channel.send({
+            type: 'broadcast',
+            event: 'new-call',
+            payload: typedCall,
+          });
+          supabase.removeChannel(channel);
+        }
+      });
+
+      // No answer after 45 seconds
+      ringTimeoutRef.current = setTimeout(async () => {
+        if (acceptedRef.current || endedRef.current) return;
+        endedRef.current = true;
+        await supabase
+          .from('calls')
+          .update({ status: 'missed', ended_at: new Date().toISOString() })
+          .eq('id', typedCall.id)
+          .eq('status', 'pending');
+        cleanup();
+        setCallStatus('ended');
+        toast({ title: 'Pas de réponse', description: "La personne n'a pas répondu." });
+        setTimeout(() => navigate('/messages'), 1200);
+      }, CALL_TIMEOUT_MS);
+
+      await initWebRTCRef.current?.(true, typedCall.id);
     };
 
     init();
 
     return () => {
+      cancelled = true;
+      const callId = callIdRef.current;
+      const shouldClose = !endedRef.current && !acceptedRef.current && isInitiatorRef.current && !!callId;
       cleanup();
+      if (shouldClose && callId) {
+        supabase
+          .from('calls')
+          .update({ status: 'ended', ended_at: new Date().toISOString() })
+          .eq('id', callId)
+          .eq('status', 'pending');
+      }
     };
-  }, [user, userId, incomingCallId, navigate, toast, initWebRTC, callType]);
+  }, [myId, userId, incomingCallId, callType, navigate, toast, cleanup]);
 
   // Subscribe to call status changes
   useEffect(() => {
-    if (!call) return;
+    const callId = call?.id;
+    if (!callId) return;
 
     const channel = supabase
-      .channel(`call-status-${call.id}`)
+      .channel(`call-status-${callId}`)
       .on(
         'postgres_changes',
         {
           event: 'UPDATE',
           schema: 'public',
           table: 'calls',
-          filter: `id=eq.${call.id}`,
+          filter: `id=eq.${callId}`,
         },
-        async (payload) => {
+        (payload) => {
           const updatedCall = payload.new as CallType;
           setCall(updatedCall);
 
           if (updatedCall.status === 'accepted') {
-            console.log('Call accepted');
+            acceptedRef.current = true;
+            clearRingTimeout();
+            if (isInitiatorRef.current) {
+              setCallStatus(prev => (prev === 'ringing' ? 'connecting' : prev));
+            }
           } else if (updatedCall.status === 'rejected') {
+            if (endedRef.current) return;
+            endedRef.current = true;
             setCallStatus('ended');
+            cleanup();
             toast({
-              title: "Appel refusé",
+              title: 'Appel refusé',
               description: "L'utilisateur a refusé l'appel",
             });
-            setTimeout(() => navigate('/messages'), 2000);
-          } else if (updatedCall.status === 'ended') {
+            setTimeout(() => navigate('/messages'), 1500);
+          } else if (updatedCall.status === 'ended' || updatedCall.status === 'missed') {
+            if (endedRef.current) return;
+            endedRef.current = true;
             setCallStatus('ended');
-            setTimeout(() => navigate('/messages'), 2000);
+            cleanup();
+            if (updatedCall.status === 'missed') {
+              toast({ title: 'Appel manqué', description: 'La personne n\'a pas répondu.' });
+            }
+            setTimeout(() => navigate('/messages'), 1200);
           }
         }
       )
@@ -514,7 +619,7 @@ const Call = () => {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [call?.id, navigate, toast]);
+  }, [call?.id, navigate, toast, cleanup, clearRingTimeout]);
 
   // Call duration timer
   useEffect(() => {
@@ -527,64 +632,57 @@ const Call = () => {
     return () => clearInterval(interval);
   }, [callStatus, isWebRTCReady]);
 
-  const cleanup = useCallback(() => {
-    localStreamRef.current?.getTracks().forEach(track => track.stop());
-    localStreamRef.current = null;
-    remoteStreamRef.current = null;
-    
-    if (peerConnectionRef.current) {
-      peerConnectionRef.current.close();
-      peerConnectionRef.current = null;
-    }
-
-    signalingRef.current?.disconnect();
-    signalingRef.current = null;
-
-    pendingCandidatesRef.current = [];
-    hasCreatedOfferRef.current = false;
-    isReconnectingRef.current = false;
-  }, []);
-
   const acceptCall = async () => {
-    if (!call) return;
+    const callId = callIdRef.current;
+    if (!callId) return;
 
-    await supabase
+    acceptedRef.current = true;
+    const { error } = await supabase
       .from('calls')
-      .update({ 
+      .update({
         status: 'accepted',
         started_at: new Date().toISOString(),
       })
-      .eq('id', call.id);
+      .eq('id', callId);
+
+    if (error) {
+      acceptedRef.current = false;
+      toast({ title: 'Erreur', description: "Impossible d'accepter l'appel", variant: 'destructive' });
+      return;
+    }
 
     setCallStatus('connecting');
-    await initWebRTC(false, call.id);
+    await initWebRTCRef.current?.(false, callId);
   };
 
   const rejectCall = async () => {
-    if (!call) return;
-
-    await supabase
-      .from('calls')
-      .update({ status: 'rejected' })
-      .eq('id', call.id);
-
+    const callId = callIdRef.current;
+    endedRef.current = true;
+    if (callId) {
+      await supabase
+        .from('calls')
+        .update({ status: 'rejected', ended_at: new Date().toISOString() })
+        .eq('id', callId);
+    }
     cleanup();
     navigate('/messages');
   };
 
   const endCall = async () => {
-    cleanup();
-
-    if (call && callStatus !== 'ended') {
+    const callId = callIdRef.current;
+    endedRef.current = true;
+    if (callId) {
+      await signalingRef.current?.sendCallEnded();
       await supabase
         .from('calls')
-        .update({ 
+        .update({
           status: 'ended',
           ended_at: new Date().toISOString(),
         })
-        .eq('id', call.id);
+        .eq('id', callId);
     }
-
+    cleanup();
+    setCallStatus('ended');
     navigate('/messages');
   };
 
@@ -616,13 +714,14 @@ const Call = () => {
 
   const handleUserInteraction = () => {
     if (remoteAudioRef.current && remoteAudioRef.current.srcObject) {
-      remoteAudioRef.current.play().catch(console.log);
+      remoteAudioRef.current.play().catch(() => {});
     }
   };
 
   const handleManualReconnect = () => {
+    reconnectionAttemptsRef.current = 0;
     setReconnectionAttempts(0);
-    attemptReconnection();
+    void attemptReconnection();
   };
 
   if (!partner) {
@@ -635,9 +734,9 @@ const Call = () => {
 
   return (
     <div className="min-h-screen bg-background flex flex-col" onClick={handleUserInteraction}>
-      <audio 
-        ref={remoteAudioRef} 
-        autoPlay 
+      <audio
+        ref={remoteAudioRef}
+        autoPlay
         playsInline
         style={{ display: 'none' }}
       />
@@ -687,7 +786,6 @@ const Call = () => {
             {callStatus === 'ended' && 'Appel terminé'}
           </p>
 
-          {/* Signal strength for voice calls */}
           {callStatus === 'connected' && (
             <div className="mb-4">
               <SignalStrengthIndicator quality={connectionQuality} />
@@ -718,8 +816,8 @@ const Call = () => {
                 Tentative de reconnexion...
               </p>
               {reconnectionAttempts >= MAX_RECONNECTION_ATTEMPTS && (
-                <Button 
-                  variant="outline" 
+                <Button
+                  variant="outline"
                   size="sm"
                   onClick={handleManualReconnect}
                 >

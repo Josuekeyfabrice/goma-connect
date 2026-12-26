@@ -18,12 +18,14 @@ export const IncomingCallDialogNew = () => {
     user?.id || null
   );
 
-  // Start ringtone when call arrives
+  // Start ringtone when call arrives, stop it when the call is gone
   useEffect(() => {
     if (incomingCall && incomingCall.status === 'pending') {
       startRingtone();
+    } else {
+      stopRingtone();
     }
-  }, [incomingCall?.id, incomingCall?.status, startRingtone]);
+  }, [incomingCall?.id, incomingCall?.status, startRingtone, stopRingtone]);
 
   // Stop ringtone when dialog closes
   useEffect(() => {

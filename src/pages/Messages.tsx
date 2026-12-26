@@ -113,7 +113,7 @@ const Messages = () => {
 
     loadConversations();
 
-    // Subscribe to new messages
+    // Subscribe to new messages (sent or received) to refresh the list
     const channel = supabase
       .channel('messages-realtime')
       .on(
@@ -122,10 +122,12 @@ const Messages = () => {
           event: 'INSERT',
           schema: 'public',
           table: 'messages',
-          filter: `receiver_id=eq.${user.id}`,
         },
-        () => {
-          loadConversations();
+        (payload) => {
+          const msg = payload.new as Message;
+          if (msg.sender_id === user.id || msg.receiver_id === user.id) {
+            loadConversations();
+          }
         }
       )
       .subscribe();
@@ -149,10 +151,15 @@ const Messages = () => {
 
       if (profileData) {
         setSelectedPartner(profileData as Profile);
+      } else {
+        toast({
+          title: 'Utilisateur introuvable',
+          description: 'Impossible de trouver cette personne.',
+          variant: 'destructive',
+        });
+        setSelectedConversation(null);
+        return;
       }
-
-      // If this is a new conversation from product page, check if conversation exists
-      const productId = searchParams.get('product');
 
       // Load messages
       const { data: messagesData } = await supabase
@@ -168,11 +175,20 @@ const Messages = () => {
       }
 
       // Mark messages as read
-      await supabase
-        .from('messages')
-        .update({ is_read: true })
-        .eq('sender_id', selectedConversation)
-        .eq('receiver_id', user.id);
+      const unread = (messagesData || []).filter(
+        (m) => m.receiver_id === user.id && !m.is_read
+      );
+      if (unread.length > 0) {
+        const { error: readError } = await supabase
+          .from('messages')
+          .update({ is_read: true })
+          .in('id', unread.map((m) => m.id));
+        if (!readError) {
+          setMessages((prev) =>
+            prev.map((m) => (m.receiver_id === user.id ? { ...m, is_read: true } : m))
+          );
+        }
+      }
     };
 
     loadMessages();
@@ -193,12 +209,25 @@ const Messages = () => {
             (msg.sender_id === user.id && msg.receiver_id === selectedConversation) ||
             (msg.sender_id === selectedConversation && msg.receiver_id === user.id)
           ) {
-            setMessages(prev => [...prev, msg]);
+            // Avoid duplicate messages (own message is also added when sent)
+            setMessages(prev => prev.some(m => m.id === msg.id) ? prev : [...prev, msg]);
             // Mark as read if received
             if (msg.receiver_id === user.id) {
               supabase.from('messages').update({ is_read: true }).eq('id', msg.id);
             }
           }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'messages',
+        },
+        (payload) => {
+          const updated = payload.new as Message;
+          setMessages(prev => prev.map(m => (m.id === updated.id ? updated : m)));
         }
       )
       .subscribe();
@@ -224,11 +253,15 @@ const Messages = () => {
 
     setSending(true);
 
-    const { error } = await supabase.from('messages').insert({
-      sender_id: user.id,
-      receiver_id: selectedConversation,
-      content: newMessage.trim(),
-    });
+    const { data: inserted, error } = await supabase
+      .from('messages')
+      .insert({
+        sender_id: user.id,
+        receiver_id: selectedConversation,
+        content: newMessage.trim(),
+      })
+      .select()
+      .single();
 
     if (error) {
       toast({
@@ -238,6 +271,11 @@ const Messages = () => {
       });
     } else {
       setNewMessage('');
+      // Show the sent message right away, even before the realtime event arrives
+      if (inserted) {
+        const msg = inserted as Message;
+        setMessages(prev => prev.some(m => m.id === msg.id) ? prev : [...prev, msg]);
+      }
     }
 
     setSending(false);

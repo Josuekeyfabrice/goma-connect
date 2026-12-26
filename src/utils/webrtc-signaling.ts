@@ -1,7 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 
 export interface SignalingMessage {
-  type: 'offer' | 'answer' | 'ice-candidate' | 'call-ended';
+  type: 'offer' | 'answer' | 'ice-candidate' | 'call-ended' | 'ready';
   payload?: RTCSessionDescriptionInit | RTCIceCandidateInit;
   from: string;
   to: string;
@@ -258,6 +258,19 @@ export class WebRTCSignaling {
     };
     
     console.log('Sending call ended signal');
+    return this.sendMessage(message);
+  }
+
+  // Sent by the receiver once its connection is ready, so the caller sends the offer again
+  async sendReady(): Promise<boolean> {
+    const message: SignalingMessage = {
+      type: 'ready',
+      from: this.userId,
+      to: this.partnerId,
+      callId: this.callId,
+    };
+
+    console.log('Sending ready signal');
     return this.sendMessage(message);
   }
 
