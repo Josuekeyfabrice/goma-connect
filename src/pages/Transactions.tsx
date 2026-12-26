@@ -11,6 +11,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Transaction } from '@/types/database';
 import { useToast } from '@/hooks/use-toast';
 import { Shield, Loader2, ShoppingBag, Store, AlertTriangle, CheckCircle2, Truck, XCircle, Wallet } from 'lucide-react';
+import { MobileMoneyPayment } from '@/components/payments/MobileMoneyPayment';
 
 interface TransactionWithProduct extends Transaction {
   product_name?: string;
@@ -41,7 +42,6 @@ const Transactions = () => {
   const { toast } = useToast();
   const {
     loading: actionLoading,
-    confirmPayment,
     markDelivered,
     confirmDelivery,
     cancelTransaction,
@@ -50,6 +50,7 @@ const Transactions = () => {
 
   const [transactions, setTransactions] = useState<TransactionWithProduct[]>([]);
   const [loading, setLoading] = useState(true);
+  const [payingTransaction, setPayingTransaction] = useState<TransactionWithProduct | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -235,9 +236,9 @@ const Transactions = () => {
                             <Button
                               size="sm"
                               disabled={actionLoading}
-                              onClick={() => runAction(() => confirmPayment(t.id), 'Paiement confirmé, fonds en séquestre')}
+                              onClick={() => setPayingTransaction(t)}
                             >
-                              <CheckCircle2 className="mr-1 h-4 w-4" /> Confirmer le paiement
+                              <Wallet className="mr-1 h-4 w-4" /> Payer maintenant
                             </Button>
                             <Button
                               size="sm"
@@ -290,6 +291,23 @@ const Transactions = () => {
         </div>
       </main>
       <Footer />
+
+      {payingTransaction && (
+        <MobileMoneyPayment
+          amount={Number(payingTransaction.amount)}
+          description={`Achat ${payingTransaction.product_name || 'GOMACASCADE'}`}
+          transactionId={payingTransaction.id}
+          onSuccess={async () => {
+            setPayingTransaction(null);
+            toast({
+              title: 'Paiement reçu',
+              description: 'Vos fonds sont maintenant sécurisés en séquestre.',
+            });
+            await fetchTransactions();
+          }}
+          onCancel={() => setPayingTransaction(null)}
+        />
+      )}
     </div>
   );
 };

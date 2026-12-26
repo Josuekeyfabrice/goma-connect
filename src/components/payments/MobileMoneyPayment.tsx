@@ -9,77 +9,107 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader2, CheckCircle2, AlertCircle, Phone } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { pawapayService } from '@/services/pawapay';
 
 interface MobileMoneyPaymentProps {
   amount: number;
   description: string;
-  onSuccess: (transactionId: string) => void;
+  transactionId?: string;
+  onSuccess: (depositId: string) => void;
   onCancel?: () => void;
 }
 
-type Provider = 'airtel' | 'vodacom' | 'orange';
+// PawaPay confirme le paiement sur le téléphone du client.
+// On vérifie le statut toutes les 4 secondes pendant 3 minutes maximum.
+const POLL_INTERVAL_MS = 4000;
+const MAX_ATTEMPTS = 45;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const MobileMoneyPayment = ({
   amount,
   description,
+  transactionId,
   onSuccess,
   onCancel,
 }: MobileMoneyPaymentProps) => {
   const { toast } = useToast();
-  const [provider, setProvider] = useState<Provider>('vodacom');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<'input' | 'processing' | 'success' | 'error'>('input');
-  const [transactionId, setTransactionId] = useState('');
+  const [depositId, setDepositId] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
+    setErrorMessage('');
     setStep('processing');
 
     try {
-      // Validate phone number
-      if (!phoneNumber || phoneNumber.length < 9) {
+      const digits = phoneNumber.replace(/\D/g, '');
+      if (digits.length < 9) {
         throw new Error('Numéro de téléphone invalide');
       }
 
-      // Simulate API call to Mobile Money provider
-      // In production, this would call PawaPay or similar API
-      const response = await simulateMobileMoneyPayment({
-        provider,
-        phoneNumber,
+      // 1. Demande de paiement réelle à PawaPay (via le serveur Supabase)
+      const response = await pawapayService.initiatePayment(
         amount,
+        phoneNumber,
         description,
-      });
+        transactionId
+      );
+      setDepositId(response.depositId);
 
-      if (response.success) {
-        setTransactionId(response.transactionId);
+      // 2. Attendre la confirmation sur le téléphone du client
+      let status = response.status;
+      let attempts = 0;
+      while (
+        status !== 'COMPLETED' &&
+        status !== 'FAILED' &&
+        status !== 'REJECTED' &&
+        attempts < MAX_ATTEMPTS
+      ) {
+        await sleep(POLL_INTERVAL_MS);
+        attempts++;
+        try {
+          const check = await pawapayService.checkStatus(response.depositId);
+          status = check.status;
+        } catch (pollError) {
+          // Erreur réseau passagère : on réessaie au prochain tour.
+          console.warn('Statut PawaPay non disponible pour le moment', pollError);
+        }
+      }
+
+      if (status === 'COMPLETED') {
         setStep('success');
         toast({
           title: "Paiement réussi",
-          description: `Transaction ${response.transactionId} confirmée`,
+          description: 'Votre paiement a été confirmé.',
         });
-
         setTimeout(() => {
-          onSuccess(response.transactionId);
+          onSuccess(response.depositId);
         }, 2000);
+      } else if (status === 'FAILED' || status === 'REJECTED') {
+        throw new Error(
+          'Le paiement a été refusé ou annulé. Votre argent n\'a pas été débité.'
+        );
       } else {
-        setStep('error');
-        toast({
-          title: "Erreur de paiement",
-          description: response.error || "Le paiement a échoué",
-          variant: "destructive",
-        });
+        throw new Error(
+          'Le paiement n\'a pas encore été confirmé. Vérifiez sur votre téléphone, puis regardez « Mes transactions » dans quelques instants.'
+        );
       }
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'Une erreur est survenue';
+      setErrorMessage(message);
       setStep('error');
       toast({
-        title: "Erreur",
-        description: error.message || "Une erreur est survenue",
-        variant: "destructive",
+        title: 'Erreur de paiement',
+        description: message,
+        variant: 'destructive',
       });
     } finally {
       setLoading(false);
@@ -88,11 +118,11 @@ export const MobileMoneyPayment = ({
 
   const handleRetry = () => {
     setStep('input');
-    setPhoneNumber('');
+    setErrorMessage('');
   };
 
   return (
-    <Dialog open={true}>
+    <Dialog open={true} onOpenChange={(open) => { if (!open && !loading) onCancel?.(); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Paiement Mobile Money</DialogTitle>
@@ -104,20 +134,6 @@ export const MobileMoneyPayment = ({
         <div className="space-y-6 py-4">
           {step === 'input' && (
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="provider">Opérateur</Label>
-                <Select value={provider} onValueChange={(value) => setProvider(value as Provider)}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="vodacom">Vodacom</SelectItem>
-                    <SelectItem value="airtel">Airtel</SelectItem>
-                    <SelectItem value="orange">Orange</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
               <div className="space-y-2">
                 <Label htmlFor="phone">Numéro de téléphone</Label>
                 <div className="relative">
@@ -133,7 +149,8 @@ export const MobileMoneyPayment = ({
                   />
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Entrez le numéro associé à votre compte {provider.toUpperCase()}
+                  Entrez le numéro de votre compte Mobile Money : Vodacom (081, 082, 083),
+                  Airtel (097, 098, 099) ou Orange (088, 089, 090).
                 </p>
               </div>
 
@@ -145,7 +162,7 @@ export const MobileMoneyPayment = ({
               </div>
 
               <div className="flex gap-2">
-                <Button 
+                <Button
                   type="button"
                   variant="outline"
                   className="flex-1"
@@ -154,7 +171,7 @@ export const MobileMoneyPayment = ({
                 >
                   Annuler
                 </Button>
-                <Button 
+                <Button
                   type="submit"
                   disabled={loading || !phoneNumber}
                   className="flex-1 gradient-primary text-white"
@@ -178,6 +195,7 @@ export const MobileMoneyPayment = ({
               <h3 className="font-bold">Traitement du paiement...</h3>
               <p className="text-sm text-muted-foreground">
                 Veuillez vérifier votre téléphone pour la demande de confirmation.
+                Entrez votre code PIN, puis attendez ici.
               </p>
             </div>
           )}
@@ -189,7 +207,7 @@ export const MobileMoneyPayment = ({
               </div>
               <h3 className="font-bold text-green-600">Paiement réussi !</h3>
               <p className="text-sm text-muted-foreground">
-                Transaction : {transactionId}
+                Référence : {depositId}
               </p>
             </div>
           )}
@@ -201,9 +219,9 @@ export const MobileMoneyPayment = ({
               </div>
               <h3 className="font-bold text-red-600">Erreur de paiement</h3>
               <p className="text-sm text-muted-foreground">
-                Veuillez vérifier vos informations et réessayer.
+                {errorMessage || 'Veuillez vérifier vos informations et réessayer.'}
               </p>
-              <Button 
+              <Button
                 onClick={handleRetry}
                 className="w-full gradient-primary text-white"
               >
@@ -216,46 +234,3 @@ export const MobileMoneyPayment = ({
     </Dialog>
   );
 };
-
-// Simulate Mobile Money payment API call
-async function simulateMobileMoneyPayment({
-  provider,
-  phoneNumber,
-  amount,
-  description,
-}: {
-  provider: Provider;
-  phoneNumber: string;
-  amount: number;
-  description: string;
-}): Promise<{ success: boolean; transactionId: string; error?: string }> {
-  // Simulate network delay
-  await new Promise(resolve => setTimeout(resolve, 2000));
-
-  // In production, this would call the actual API
-  // For now, we simulate a successful payment 95% of the time
-  const success = Math.random() > 0.05;
-
-  if (success) {
-    const transactionId = `TXN-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-    
-    // Log transaction locally (in production, this would be saved to the database)
-    console.log('Mobile Money Transaction:', {
-      transactionId,
-      provider,
-      phoneNumber,
-      amount,
-      description,
-      status: 'completed',
-      createdAt: new Date().toISOString(),
-    });
-
-    return { success: true, transactionId };
-  } else {
-    return {
-      success: false,
-      transactionId: '',
-      error: 'La transaction a été refusée. Veuillez vérifier vos informations.',
-    };
-  }
-}

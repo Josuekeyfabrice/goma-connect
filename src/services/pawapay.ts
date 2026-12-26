@@ -1,6 +1,6 @@
 /**
  * Service PawaPay pour GOMACASCADE
- * Gère les paiements Mobile Money et Cartes Bancaires.
+ * Gère les paiements Mobile Money.
  *
  * Le jeton secret PawaPay ne doit JAMAIS être dans le code du navigateur.
  * Les appels passent par la fonction serveur Supabase `pawapay`
@@ -30,7 +30,10 @@ export const pawapayService = {
     });
 
     if (error) {
-      throw new Error(error.message || 'Paiement indisponible');
+      throw new Error((data && data.error) || error.message || 'Paiement indisponible');
+    }
+    if (!data || data.error) {
+      throw new Error((data && data.error) || 'Paiement indisponible');
     }
 
     return data as PaymentResponse;
@@ -45,7 +48,10 @@ export const pawapayService = {
     });
 
     if (error) {
-      throw new Error(error.message || 'Statut indisponible');
+      throw new Error((data && data.error) || error.message || 'Statut indisponible');
+    }
+    if (!data || data.error) {
+      throw new Error((data && data.error) || 'Statut indisponible');
     }
 
     return data as { status: string };

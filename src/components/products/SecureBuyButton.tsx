@@ -13,6 +13,7 @@ import { useTransactions } from '@/hooks/useTransactions';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { Product } from '@/types/database';
+import { MobileMoneyPayment } from '@/components/payments/MobileMoneyPayment';
 
 interface SecureBuyButtonProps {
   product: Product;
@@ -22,9 +23,11 @@ interface SecureBuyButtonProps {
 export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) => {
   const { user } = useAuth();
   const { toast } = useToast();
-  const { createTransaction, confirmPayment, loading } = useTransactions();
+  const { createTransaction, loading } = useTransactions();
   const [isOpen, setIsOpen] = useState(false);
-  const [step, setStep] = useState<'confirm' | 'payment' | 'success'>('confirm');
+  const [step, setStep] = useState<'confirm' | 'success'>('confirm');
+  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [transactionId, setTransactionId] = useState<string | null>(null);
 
   const handleBuyClick = () => {
     if (!user) {
@@ -45,12 +48,15 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
       return;
     }
 
+    setStep('confirm');
     setIsOpen(true);
   };
 
   const handleConfirmPurchase = async () => {
     if (!user) return;
 
+    // Crée la transaction en attente. Elle passera en "payé" seulement
+    // après la confirmation réelle du paiement par PawaPay.
     const transaction = await createTransaction(
       user.id,
       product.seller_id,
@@ -60,31 +66,9 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
     );
 
     if (transaction) {
-      setStep('payment');
-
-      // Enregistre le paiement dans la table transactions (statut payé, fonds en séquestre).
-      // Le débit Mobile Money réel se fera via la fonction serveur PawaPay (supabase/functions/pawapay).
-      const paymentConfirmed = await confirmPayment(transaction.id);
-      if (paymentConfirmed) {
-        setStep('success');
-        toast({
-          title: "Paiement reçu",
-          description: "Vos fonds sont maintenant sécurisés en séquestre.",
-        });
-
-        setTimeout(() => {
-          setIsOpen(false);
-          setStep('confirm');
-          onSuccess?.();
-        }, 3000);
-      } else {
-        toast({
-          title: "Erreur",
-          description: "Impossible de confirmer le paiement",
-          variant: "destructive",
-        });
-        setStep('confirm');
-      }
+      setTransactionId(transaction.id);
+      setIsOpen(false);
+      setPaymentOpen(true);
     } else {
       toast({
         title: "Erreur",
@@ -94,9 +78,36 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
     }
   };
 
+  const handlePaymentSuccess = () => {
+    setPaymentOpen(false);
+    setStep('success');
+    setIsOpen(true);
+    toast({
+      title: "Paiement reçu",
+      description: "Vos fonds sont maintenant sécurisés en séquestre.",
+    });
+
+    setTimeout(() => {
+      setIsOpen(false);
+      setStep('confirm');
+      setTransactionId(null);
+      onSuccess?.();
+    }, 3000);
+  };
+
+  const handlePaymentCancel = () => {
+    setPaymentOpen(false);
+    setStep('confirm');
+    setIsOpen(true);
+    toast({
+      title: "Paiement annulé",
+      description: "Vous pouvez reprendre le paiement dans « Mes transactions ».",
+    });
+  };
+
   return (
     <>
-      <Button 
+      <Button
         onClick={handleBuyClick}
         className="w-full gradient-primary text-white text-lg h-12 font-bold"
       >
@@ -104,7 +115,13 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
         Acheter de manière sécurisée
       </Button>
 
-      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+      <Dialog
+        open={isOpen}
+        onOpenChange={(open) => {
+          setIsOpen(open);
+          if (!open) setStep('confirm');
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Achat Sécurisé</DialogTitle>
@@ -120,7 +137,7 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
                   <div className="p-4 bg-primary/5 rounded-lg border border-primary/20">
                     <h3 className="font-bold mb-2">{product.name}</h3>
                     <p className="text-2xl font-bold text-primary mb-4">{product.price}$</p>
-                    
+
                     <div className="space-y-2 text-sm">
                       <div className="flex items-start gap-2">
                         <ShieldCheck className="h-4 w-4 text-primary mt-0.5" />
@@ -140,12 +157,13 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
                   <div className="bg-blue-50 p-3 rounded-lg border border-blue-200 flex items-start gap-2">
                     <AlertCircle className="h-4 w-4 text-blue-600 mt-0.5 flex-shrink-0" />
                     <p className="text-xs text-blue-700">
+                      Le paiement se fait par Mobile Money. Vous confirmerez avec votre code PIN.
                       Après le paiement, vous aurez 48h pour confirmer la réception du produit.
                     </p>
                   </div>
                 </div>
 
-                <Button 
+                <Button
                   onClick={handleConfirmPurchase}
                   disabled={loading}
                   className="w-full gradient-primary text-white"
@@ -156,20 +174,10 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
                       Traitement...
                     </>
                   ) : (
-                    "Confirmer l'achat"
+                    "Payer par Mobile Money"
                   )}
                 </Button>
               </>
-            )}
-
-            {step === 'payment' && (
-              <div className="space-y-4 text-center py-4">
-                <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
-                <h3 className="font-bold">Traitement du paiement...</h3>
-                <p className="text-sm text-muted-foreground">
-                  Veuillez patienter pendant que nous sécurisons votre transaction.
-                </p>
-              </div>
             )}
 
             {step === 'success' && (
@@ -189,6 +197,16 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
           </div>
         </DialogContent>
       </Dialog>
+
+      {paymentOpen && transactionId && (
+        <MobileMoneyPayment
+          amount={product.price}
+          description={`Achat ${product.name}`}
+          transactionId={transactionId}
+          onSuccess={handlePaymentSuccess}
+          onCancel={handlePaymentCancel}
+        />
+      )}
     </>
   );
 };

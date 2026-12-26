@@ -17,6 +17,7 @@ import { ReportDialog } from '@/components/reports/ReportDialog';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 import ProductLocationMap from '@/components/maps/ProductLocationMap';
 import { BoostDialog } from '@/components/products/BoostDialog';
+import { SecureBuyButton } from '@/components/products/SecureBuyButton';
 
 const ProductDetail = () => {
   const { id } = useParams<{ id: string }>();
@@ -469,6 +470,9 @@ const ProductDetail = () => {
                     Message
                   </Button>
                 </div>
+              )}
+              {user?.id !== product.seller_id && (
+                <SecureBuyButton product={product} />
               )}
             </div>
 

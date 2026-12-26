@@ -20,14 +20,49 @@ const json = (body: unknown, status = 200) =>
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
 
+// Formate le numéro pour PawaPay : 243 suivi de 9 chiffres (RDC).
+// Accepte +243 81..., 24381..., 081..., 81...
+const normalizePhone = (phone: string): string | null => {
+  let digits = String(phone || '').replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('243')) {
+    return digits.length === 12 ? digits : null;
+  }
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  if (digits.length === 9) return `243${digits}`;
+  return null;
+};
+
 // Devine le réseau Mobile Money à partir du numéro (RDC, indicatif 243)
-const detectCorrespondent = (phone: string): string => {
-  const digits = phone.replace(/\D/g, '');
-  const local = digits.startsWith('243') ? digits.slice(3) : digits;
+const detectCorrespondent = (msisdn: string): string => {
+  const local = msisdn.startsWith('243') ? msisdn.slice(3) : msisdn;
   if (/^(81|82|83)/.test(local)) return 'VODACOM_MPESA_COD';
   if (/^(97|98|99)/.test(local)) return 'AIRTEL_OAPI_COD';
   if (/^(88|89|90)/.test(local)) return 'ORANGE_COD';
   return Deno.env.get('PAWAPAY_CORRESPONDENT') || 'VODACOM_MPESA_COD';
+};
+
+// Met la transaction à jour quand PawaPay donne un statut final.
+// Le rappel (pawapay-callback) fait la même chose, ceci sert de secours.
+const finalizeTransaction = async (depositId: string, status: string) => {
+  if (status !== 'COMPLETED' && status !== 'FAILED' && status !== 'REJECTED') return;
+  const admin = createClient(
+    Deno.env.get('SUPABASE_URL') ?? '',
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+  );
+  if (status === 'COMPLETED') {
+    await admin
+      .from('transactions')
+      .update({ status: 'paid', escrow_status: 'held' })
+      .eq('deposit_id', depositId)
+      .eq('status', 'pending');
+  } else {
+    await admin
+      .from('transactions')
+      .update({ status: 'cancelled', escrow_status: 'refunded' })
+      .eq('deposit_id', depositId)
+      .eq('status', 'pending');
+  }
 };
 
 Deno.serve(async (req: Request) => {
@@ -71,9 +106,16 @@ Deno.serve(async (req: Request) => {
       const res = await fetch(`${PAWAPAY_API_URL}/deposits/${encodeURIComponent(body.depositId)}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
-      if (!res.ok) return json({ error: data.message || 'Erreur PawaPay' }, res.status);
-      return json({ status: data.status || 'UNKNOWN', depositId: body.depositId });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const message = data && !Array.isArray(data) ? data.message : null;
+        return json({ error: message || 'Erreur PawaPay' }, res.status);
+      }
+      // PawaPay renvoie une liste avec au plus un dépôt.
+      const deposit = Array.isArray(data) ? data[0] : data;
+      const status = deposit?.status || 'UNKNOWN';
+      await finalizeTransaction(body.depositId, status);
+      return json({ status, depositId: body.depositId });
     }
 
     // 4. Initier un paiement
@@ -84,19 +126,20 @@ Deno.serve(async (req: Request) => {
     if (!Number.isFinite(amount) || amount <= 0) {
       return json({ error: 'Montant invalide' }, 400);
     }
-    if (phoneNumber.replace(/\D/g, '').length < 9) {
+    const msisdn = normalizePhone(phoneNumber);
+    if (!msisdn) {
       return json({ error: 'Numéro de téléphone invalide' }, 400);
     }
 
     const depositId = crypto.randomUUID();
     const payload = {
       depositId,
-      amount: String(amount),
+      amount: amount.toFixed(2),
       currency: Deno.env.get('PAWAPAY_CURRENCY') || 'USD',
-      correspondent: detectCorrespondent(phoneNumber),
+      correspondent: detectCorrespondent(msisdn),
       payer: {
         type: 'MSISDN',
-        address: { value: phoneNumber.replace(/\s/g, '') },
+        address: { value: msisdn },
       },
       statementDescription: description,
     };
@@ -106,7 +149,7 @@ Deno.serve(async (req: Request) => {
       headers: pawapayHeaders,
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
       return json({ error: data.message || 'Erreur PawaPay' }, res.status);
