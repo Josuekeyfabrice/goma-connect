@@ -1,7 +1,6 @@
-const CACHE_NAME = 'gomacascade-v1';
+const CACHE_NAME = 'gomacascade-v2';
 const ASSETS_TO_CACHE = [
   '/',
-  '/index.html',
   '/manifest.webmanifest',
   '/favicon.ico',
   '/pwa-192x192.png',
@@ -11,18 +10,14 @@ const ASSETS_TO_CACHE = [
 
 // Install event - cache core assets
 self.addEventListener('install', (event) => {
-  console.log('Service Worker installing...');
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE))
   );
   self.skipWaiting();
 });
 
 // Activate event - clean up old caches
 self.addEventListener('activate', (event) => {
-  console.log('Service Worker activating...');
   event.waitUntil(
     caches.keys().then((cacheNames) => {
       return Promise.all(
@@ -32,12 +27,11 @@ self.addEventListener('activate', (event) => {
           }
         })
       );
-    })
+    }).then(() => self.clients.claim())
   );
-  return self.clients.claim();
 });
 
-// Fetch event - Stale-While-Revalidate strategy
+// Fetch event - network first, cache as fallback
 self.addEventListener('fetch', (event) => {
   // Skip non-GET requests and Supabase API calls
   if (event.request.method !== 'GET' || event.request.url.includes('supabase.co')) {
@@ -45,22 +39,20 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.match(event.request).then((response) => {
-        const fetchPromise = fetch(event.request).then((networkResponse) => {
-          cache.put(event.request, networkResponse.clone());
-          return networkResponse;
-        });
-        return response || fetchPromise;
-      });
-    })
+    fetch(event.request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.ok) {
+          const copy = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return networkResponse;
+      })
+      .catch(() => caches.match(event.request).then((response) => response || caches.match('/')))
   );
 });
 
 // Handle push notifications
 self.addEventListener('push', (event) => {
-  console.log('Push notification received:', event);
-  
   let data = {
     title: 'GoMaCascade',
     body: 'Nouvelle notification',
@@ -69,7 +61,7 @@ self.addEventListener('push', (event) => {
     tag: 'default',
     data: {}
   };
-  
+
   if (event.data) {
     try {
       const payload = event.data.json();
@@ -93,18 +85,16 @@ self.addEventListener('push', (event) => {
     ] : []
   };
 
-  event.waitUntil(
-    self.registration.showNotification(data.title, options)
-  );
+  event.waitUntil(self.registration.showNotification(data.title, options));
 });
 
 // Handle notification clicks
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  
+
   const data = event.notification.data || {};
   let url = '/';
-  
+
   if (event.action === 'accept' && data.callId && data.callerId) {
     url = `/call/${data.callerId}?callId=${data.callId}&type=${data.callType || 'voice'}`;
   } else if (event.action === 'reject') {
