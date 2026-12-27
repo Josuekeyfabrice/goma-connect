@@ -14,6 +14,7 @@ import {
   CheckCircle, XCircle, Eye, Trash2, Shield, Star, Percent, BadgeCheck, BarChart3
 } from 'lucide-react';
 import { DashboardAnalytics } from '@/components/admin/DashboardAnalytics';
+import AdminFinances from '@/components/admin/AdminFinances';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 import {
   Dialog,
@@ -44,6 +45,7 @@ const Admin = () => {
     totalProducts: 0,
     totalUsers: 0,
     pendingReports: 0,
+    pendingSellers: 0,
   });
 
   useEffect(() => {
@@ -108,9 +110,27 @@ const Admin = () => {
       totalProducts: productsData?.length || 0,
       totalUsers: usersData?.length || 0,
       pendingReports: reportsData?.filter(r => r.status === 'pending').length || 0,
+      pendingSellers: usersData?.filter(u => u.seller_status === 'pending').length || 0,
     });
 
     setLoading(false);
+  };
+
+  const updateSellerStatus = async (profileId: string, status: 'approved' | 'rejected') => {
+    const { error } = await supabase
+      .from('profiles')
+      .update({ seller_status: status })
+      .eq('id', profileId);
+
+    if (error) {
+      toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
+    } else {
+      toast({
+        title: 'Succès',
+        description: status === 'approved' ? 'Vendeur approuvé' : 'Vendeur refusé',
+      });
+      fetchData();
+    }
   };
 
   const toggleProductApproval = async (productId: string, currentStatus: boolean) => {
@@ -235,7 +255,7 @@ const Admin = () => {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
           <div className="bg-card border rounded-lg p-6">
             <div className="flex items-center gap-4">
               <Package className="w-10 h-10 text-primary" />
@@ -260,6 +280,15 @@ const Admin = () => {
               <div>
                 <div className="text-2xl font-bold text-foreground">{stats.pendingReports}</div>
                 <div className="text-muted-foreground">Signalements en attente</div>
+              </div>
+            </div>
+          </div>
+          <div className="bg-card border rounded-lg p-6">
+            <div className="flex items-center gap-4">
+              <BadgeCheck className="w-10 h-10 text-primary" />
+              <div>
+                <div className="text-2xl font-bold text-foreground">{stats.pendingSellers}</div>
+                <div className="text-muted-foreground">Vendeurs en attente</div>
               </div>
             </div>
           </div>
@@ -295,11 +324,20 @@ const Admin = () => {
               <Flag className="w-4 h-4 mr-2" />
               Signalements ({reports.length})
             </TabsTrigger>
+            <TabsTrigger value="finances">
+              <Percent className="w-4 h-4 mr-2" />
+              Finances
+            </TabsTrigger>
           </TabsList>
 
           {/* Analytics Tab */}
           <TabsContent value="analytics">
             <DashboardAnalytics />
+          </TabsContent>
+
+          {/* Finances Tab */}
+          <TabsContent value="finances">
+            <AdminFinances />
           </TabsContent>
 
           {/* Products Tab */}
@@ -476,6 +514,7 @@ const Admin = () => {
                       <th className="text-left p-4 font-medium">Ville</th>
                       <th className="text-left p-4 font-medium">Vérifié</th>
                       <th className="text-left p-4 font-medium">Statut</th>
+                      <th className="text-left p-4 font-medium">Vendeur</th>
                       <th className="text-left p-4 font-medium">Inscrit le</th>
                       <th className="text-left p-4 font-medium">Actions</th>
                     </tr>
@@ -517,6 +556,44 @@ const Admin = () => {
                         </td>
                         <td className="p-4">
                           {new Date(profile.created_at).toLocaleDateString('fr-FR')}
+                        </td>
+                        <td className="p-4">
+                          <div className="flex flex-col gap-2 items-start">
+                            <Badge
+                              variant={
+                                profile.seller_status === 'approved'
+                                  ? 'default'
+                                  : profile.seller_status === 'rejected'
+                                  ? 'destructive'
+                                  : 'secondary'
+                              }
+                            >
+                              {profile.seller_status === 'approved'
+                                ? 'Approuvé'
+                                : profile.seller_status === 'rejected'
+                                ? 'Refusé'
+                                : 'En attente'}
+                            </Badge>
+                            {profile.seller_status !== 'approved' && (
+                              <Button
+                                size="sm"
+                                onClick={() => updateSellerStatus(profile.id, 'approved')}
+                              >
+                                <CheckCircle className="w-4 h-4 mr-1" />
+                                Approuver
+                              </Button>
+                            )}
+                            {profile.seller_status !== 'rejected' && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => updateSellerStatus(profile.id, 'rejected')}
+                              >
+                                <XCircle className="w-4 h-4 mr-1" />
+                                Refuser
+                              </Button>
+                            )}
+                          </div>
                         </td>
                         <td className="p-4">
                           <Button

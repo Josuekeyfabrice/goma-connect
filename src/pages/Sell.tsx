@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { CATEGORIES, CITIES } from '@/types/database';
-import { Upload, X, Loader2 } from 'lucide-react';
+import { Upload, X, Loader2, Clock, ShieldAlert, MessageCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { GeolocationPicker } from '@/components/maps/GeolocationPicker';
 
@@ -23,6 +23,20 @@ const Sell = () => {
   const [loading, setLoading] = useState(false);
   const [images, setImages] = useState<File[]>([]);
   const [imageUrls, setImageUrls] = useState<string[]>([]);
+  const [sellerStatus, setSellerStatus] = useState<'loading' | 'pending' | 'approved' | 'rejected'>('loading');
+
+  useEffect(() => {
+    if (!user) return;
+    supabase
+      .from('profiles')
+      .select('seller_status')
+      .eq('user_id', user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        const status = (data as { seller_status?: string } | null)?.seller_status;
+        setSellerStatus(status === 'approved' || status === 'rejected' ? status : 'pending');
+      });
+  }, [user]);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -175,6 +189,47 @@ const Sell = () => {
   }
 
   if (!user) return null;
+
+  if (sellerStatus === 'loading') {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (sellerStatus !== 'approved') {
+    const rejected = sellerStatus === 'rejected';
+    return (
+      <div className="min-h-screen flex flex-col">
+        <Header />
+        <main className="flex-1 container mx-auto px-4 py-12">
+          <div className="max-w-lg mx-auto bg-card border rounded-xl p-6 text-center space-y-4">
+            {rejected ? (
+              <ShieldAlert className="h-12 w-12 text-destructive mx-auto" />
+            ) : (
+              <Clock className="h-12 w-12 text-primary mx-auto" />
+            )}
+            <h1 className="text-2xl font-bold">
+              {rejected ? 'Demande de vendeur refusée' : 'Compte vendeur en attente de validation'}
+            </h1>
+            <p className="text-muted-foreground">
+              {rejected
+                ? 'Un administrateur a refusé votre demande. Contactez le support pour connaître la raison et corriger votre compte.'
+                : 'Un administrateur doit valider votre compte avant que vous puissiez publier des produits.'}
+            </p>
+            <Button
+              onClick={() => window.open('https://wa.me/243893645600?text=' + encodeURIComponent('Bonjour GOMACASCADE, je souhaite faire valider mon compte vendeur.'), '_blank')}
+              className="bg-[#25D366] hover:bg-[#128C7E] text-white"
+            >
+              <MessageCircle className="mr-2 h-4 w-4" /> Contacter le support
+            </Button>
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col">

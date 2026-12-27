@@ -216,6 +216,8 @@ export type Database = {
           id: string
           is_online: boolean | null
           is_verified: boolean | null
+          seller_status: string
+          seller_status_updated_at: string | null
           last_seen: string | null
           phone: string | null
           updated_at: string
@@ -229,6 +231,8 @@ export type Database = {
           id?: string
           is_online?: boolean | null
           is_verified?: boolean | null
+          seller_status?: string
+          seller_status_updated_at?: string | null
           last_seen?: string | null
           phone?: string | null
           updated_at?: string
@@ -242,6 +246,8 @@ export type Database = {
           id?: string
           is_online?: boolean | null
           is_verified?: boolean | null
+          seller_status?: string
+          seller_status_updated_at?: string | null
           last_seen?: string | null
           phone?: string | null
           updated_at?: string

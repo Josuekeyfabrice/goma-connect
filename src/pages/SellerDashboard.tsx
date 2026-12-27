@@ -34,6 +34,7 @@ const SellerDashboard = () => {
     boostedProducts: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [sellerStatus, setSellerStatus] = useState<'pending' | 'approved' | 'rejected'>('pending');
 
   useEffect(() => {
     if (!user) {
@@ -50,6 +51,14 @@ const SellerDashboard = () => {
           .eq('seller_id', user.id);
 
         if (productsError) throw productsError;
+
+        const { data: profileData } = await supabase
+          .from('profiles')
+          .select('seller_status')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        const status = (profileData as { seller_status?: string } | null)?.seller_status;
+        setSellerStatus(status === 'approved' || status === 'rejected' ? status : 'pending');
 
         const activeProducts = products?.filter(p => p.is_active) || [];
         const totalViews = products?.reduce((sum, p) => sum + (p.views_count || 0), 0) || 0;
@@ -116,6 +125,22 @@ const SellerDashboard = () => {
             <h1 className="font-display text-3xl font-bold mb-2">Tableau de Bord Vendeur</h1>
             <p className="text-muted-foreground">Gérez vos annonces et suivez vos performances</p>
           </div>
+
+          {sellerStatus !== 'approved' && (
+            <div className={`mb-6 p-4 rounded-lg border flex items-start gap-3 ${sellerStatus === 'rejected' ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'}`}>
+              <AlertCircle className={`h-5 w-5 flex-shrink-0 mt-0.5 ${sellerStatus === 'rejected' ? 'text-red-600' : 'text-amber-600'}`} />
+              <div>
+                <p className={`font-medium ${sellerStatus === 'rejected' ? 'text-red-900' : 'text-amber-900'}`}>
+                  {sellerStatus === 'rejected' ? 'Demande de vendeur refusée' : 'Compte vendeur en attente de validation'}
+                </p>
+                <p className={`text-sm ${sellerStatus === 'rejected' ? 'text-red-700' : 'text-amber-700'}`}>
+                  {sellerStatus === 'rejected'
+                    ? 'Contactez le support sur WhatsApp pour corriger votre compte.'
+                    : 'Un administrateur doit valider votre compte avant que vous puissiez publier des produits.'}
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Stats Grid */}
           <div className="grid md:grid-cols-3 gap-6 mb-8">

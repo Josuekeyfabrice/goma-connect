@@ -7,6 +7,7 @@ export interface Profile {
   city: string | null;
   is_online: boolean;
   is_verified: boolean;
+  seller_status?: string;
   last_seen: string;
   created_at: string;
   updated_at: string;
