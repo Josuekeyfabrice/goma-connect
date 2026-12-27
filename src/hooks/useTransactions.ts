@@ -7,6 +7,7 @@ export type { Transaction };
 type TransactionUpdate = {
   status?: Transaction['status'];
   escrow_status?: Transaction['escrow_status'];
+  dispute_reason?: string;
 };
 
 export const useTransactions = () => {
@@ -18,7 +19,7 @@ export const useTransactions = () => {
       setLoading(true);
       setError(null);
 
-      const { error: updateError } = await supabase
+      const { error: updateError } = await (supabase as any)
         .from('transactions')
         .update(updates)
         .eq('id', transactionId);
@@ -101,8 +102,8 @@ export const useTransactions = () => {
   );
 
   const disputeTransaction = useCallback(
-    (transactionId: string, _reason: string) =>
-      updateTransaction(transactionId, { status: 'disputed' }),
+    (transactionId: string, reason: string) =>
+      updateTransaction(transactionId, { status: 'disputed', dispute_reason: reason.slice(0, 500) }),
     [updateTransaction]
   );
 

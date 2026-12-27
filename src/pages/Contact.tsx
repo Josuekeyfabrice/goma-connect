@@ -34,7 +34,10 @@ const Contact = () => (
           <Phone className="h-5 w-5 text-primary" /> +243 991 291 980
         </p>
         <p className="flex items-center gap-3">
-          <Mail className="h-5 w-5 text-primary" /> contact@gomacascade.com
+          <Mail className="h-5 w-5 text-primary" />
+          <a href="mailto:josuekey565@gmail.com" className="hover:text-primary transition-colors">
+            josuekey565@gmail.com
+          </a>
         </p>
         <p className="flex items-center gap-3">
           <MapPin className="h-5 w-5 text-primary" /> Goma, Nord-Kivu, RDC

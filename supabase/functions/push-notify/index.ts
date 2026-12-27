@@ -63,7 +63,18 @@ Deno.serve(async (req: Request) => {
   if (!subs || subs.length === 0) return json({ sent: 0, total: 0 });
 
   let payload: Record<string, unknown>;
-  if (type === 'call') {
+  if (type === 'seller_status') {
+    const status = record.seller_status === 'approved' ? 'approved' : 'rejected';
+    payload = {
+      title: status === 'approved' ? 'Compte vendeur approuvé' : 'Demande vendeur refusée',
+      body:
+        status === 'approved'
+          ? 'Vous pouvez maintenant publier vos produits sur GOMACASCADE.'
+          : 'Votre demande de vendeur n\'a pas été acceptée. Contactez le support pour plus d\'informations.',
+      tag: `seller-status-${record.receiver_id || 'new'}`,
+      data: { type: 'seller_status', url: '/sell' },
+    };
+  } else if (type === 'call') {
     const callType = record.call_type === 'video' ? 'video' : 'voice';
     payload = {
       title: 'Appel entrant',
@@ -93,7 +104,7 @@ Deno.serve(async (req: Request) => {
   }
 
   webpush.setVapidDetails(
-    Deno.env.get('VAPID_SUBJECT') || 'mailto:contact@gomacascade.com',
+    Deno.env.get('VAPID_SUBJECT') || 'mailto:josuekey565@gmail.com',
     publicKey,
     privateKey
   );

@@ -79,7 +79,9 @@ export const Footer = () => {
               </li>
               <li className="flex items-center gap-2">
                 <Mail className="h-4 w-4 text-primary" />
-                contact@gomacascade.com
+                <a href="mailto:josuekey565@gmail.com" className="hover:text-primary transition-colors">
+                  josuekey565@gmail.com
+                </a>
               </li>
             </ul>
           </div>

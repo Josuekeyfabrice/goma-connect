@@ -230,6 +230,12 @@ const Transactions = () => {
                         </div>
                       </div>
 
+                      {t.status === 'disputed' && t.dispute_reason && (
+                        <p className="text-sm rounded-lg bg-red-50 border border-red-200 p-3 text-red-800">
+                          Raison du litige : {t.dispute_reason}
+                        </p>
+                      )}
+
                       <div className="flex flex-wrap gap-2">
                         {isBuyer && t.status === 'pending' && (
                           <>

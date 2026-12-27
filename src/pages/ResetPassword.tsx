@@ -22,17 +22,46 @@ const ResetPassword = () => {
   const [isValidToken, setIsValidToken] = useState(true);
 
   useEffect(() => {
-    // Check if we have a valid token from the URL
-    const token = searchParams.get('token');
-    if (!token) {
-      setIsValidToken(false);
-      toast({
-        title: "Lien invalide",
-        description: "Le lien de réinitialisation est invalide ou a expiré.",
-        variant: "destructive",
-      });
-    }
-  }, [searchParams, toast]);
+    let active = true;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+    const accept = () => {
+      if (active) setIsValidToken(true);
+    };
+
+    // Lien Supabase : ?code=... (PKCE) ou #access_token=... (session dans l'adresse)
+    const code = searchParams.get('code');
+    const init = async () => {
+      if (code) {
+        try {
+          await supabase.auth.exchangeCodeForSession(code);
+        } catch {
+          // Le client peut aussi lire le lien tout seul.
+        }
+      }
+      const { data } = await supabase.auth.getSession();
+      if (!active) return;
+      if (data.session || searchParams.get('token')) {
+        accept();
+      } else {
+        // Laisse au client le temps de lire le lien dans l'adresse.
+        timeoutId = setTimeout(() => {
+          if (active) setIsValidToken(false);
+        }, 2500);
+      }
+    };
+    init();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session && (event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN')) accept();
+    });
+
+    return () => {
+      active = false;
+      if (timeoutId) clearTimeout(timeoutId);
+      subscription.unsubscribe();
+    };
+  }, [searchParams]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

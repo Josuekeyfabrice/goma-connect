@@ -37,7 +37,7 @@ const Privacy = () => (
       <h2 className="text-xl font-bold pt-2">5. Vos droits</h2>
       <p className="text-muted-foreground">
         Vous pouvez demander l'accès, la correction ou la suppression de vos données en nous
-        écrivant sur WhatsApp au +243 893 645 600 ou par e-mail à contact@gomacascade.com.
+        écrivant sur WhatsApp au +243 893 645 600 ou par e-mail à josuekey565@gmail.com.
       </p>
     </main>
     <Footer />
