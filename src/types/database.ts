@@ -84,6 +84,7 @@ export interface Transaction {
   status: 'pending' | 'paid' | 'delivered' | 'completed' | 'cancelled' | 'disputed';
   payment_method: string | null;
   escrow_status: 'waiting' | 'held' | 'released' | 'refunded';
+  dispute_reason?: string | null;
   deposit_id?: string | null;
   platform_fee?: number;
   seller_amount?: number | null;
@@ -110,6 +111,16 @@ export interface Withdrawal {
   failure_reason: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface PlatformNews {
+  id: string;
+  emoji: string | null;
+  title: string;
+  body: string;
+  is_published: boolean;
+  published_at: string;
+  created_at: string;
 }
 
 export const CATEGORIES = [

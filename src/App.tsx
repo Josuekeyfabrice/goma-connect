@@ -12,6 +12,7 @@ import { IncomingCallDialogNew } from "@/components/calls/IncomingCallDialogNew"
 import { OfflineIndicator } from "@/components/layout/OfflineIndicator";
 import { EnableNotificationsPrompt } from "@/components/notifications/EnableNotificationsPrompt";
 import { WhatsAppSupportButton } from "@/components/layout/WhatsAppSupportButton";
+import { AiAssistant } from "@/components/ai/AiAssistant";
 
 // Lazy loading pages
 const Index = lazy(() => import("./pages/Index"));
@@ -66,6 +67,7 @@ const App = () => (
               <IncomingCallDialogNew />
               <EnableNotificationsPrompt />
               <WhatsAppSupportButton />
+              <AiAssistant />
               <Suspense fallback={<LoadingSpinner />}>
                 <Routes>
                   <Route path="/" element={<Index />} />

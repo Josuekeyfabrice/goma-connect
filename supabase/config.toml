@@ -11,3 +11,6 @@ verify_jwt = true
 
 [functions.push-notify]
 verify_jwt = false
+
+[functions.ai-assistant]
+verify_jwt = false

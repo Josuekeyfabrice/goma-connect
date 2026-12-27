@@ -11,10 +11,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { 
   Loader2, Users, Package, Flag, Search, 
-  CheckCircle, XCircle, Eye, Trash2, Shield, Star, Percent, BadgeCheck, BarChart3
+  CheckCircle, XCircle, Eye, Trash2, Shield, Star, Percent, BadgeCheck, BarChart3, Newspaper
 } from 'lucide-react';
 import { DashboardAnalytics } from '@/components/admin/DashboardAnalytics';
 import AdminFinances from '@/components/admin/AdminFinances';
+import AdminNews from '@/components/admin/AdminNews';
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge';
 import {
   Dialog,
@@ -40,6 +41,7 @@ const Admin = () => {
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [users, setUsers] = useState<ProfileRow[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
+  const [disputes, setDisputes] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [stats, setStats] = useState({
     totalProducts: 0,
@@ -102,9 +104,17 @@ const Admin = () => {
       .select('*')
       .order('created_at', { ascending: false });
 
+    // Litiges (transactions en litige)
+    const { data: disputesData } = await (supabase as any)
+      .from('transactions')
+      .select('*')
+      .eq('status', 'disputed')
+      .order('created_at', { ascending: false });
+
     setProducts(productsData || []);
     setUsers(usersData || []);
     setReports(reportsData || []);
+    setDisputes(disputesData || []);
 
     setStats({
       totalProducts: productsData?.length || 0,
@@ -307,7 +317,7 @@ const Admin = () => {
 
         {/* Tabs */}
         <Tabs defaultValue="analytics">
-          <TabsList className="mb-6">
+          <TabsList className="mb-6 flex h-auto w-full flex-wrap justify-start gap-1">
             <TabsTrigger value="analytics">
               <BarChart3 className="w-4 h-4 mr-2" />
               Analytics
@@ -328,6 +338,10 @@ const Admin = () => {
               <Percent className="w-4 h-4 mr-2" />
               Finances
             </TabsTrigger>
+            <TabsTrigger value="news">
+              <Newspaper className="w-4 h-4 mr-2" />
+              Actualités
+            </TabsTrigger>
           </TabsList>
 
           {/* Analytics Tab */}
@@ -338,6 +352,11 @@ const Admin = () => {
           {/* Finances Tab */}
           <TabsContent value="finances">
             <AdminFinances />
+          </TabsContent>
+
+          {/* Actualités Tab */}
+          <TabsContent value="news">
+            <AdminNews />
           </TabsContent>
 
           {/* Products Tab */}
@@ -628,7 +647,47 @@ const Admin = () => {
           </TabsContent>
 
           {/* Reports Tab */}
-          <TabsContent value="reports">
+          <TabsContent value="reports" className="space-y-6">
+            <div>
+              <h2 className="text-lg font-semibold mb-3">Litiges en cours ({disputes.length})</h2>
+              {disputes.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Aucun litige pour le moment.</p>
+              ) : (
+                <div className="bg-card border rounded-lg overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead className="bg-muted">
+                        <tr>
+                          <th className="text-left p-4 font-medium">Montant</th>
+                          <th className="text-left p-4 font-medium">Raison</th>
+                          <th className="text-left p-4 font-medium">Acheteur</th>
+                          <th className="text-left p-4 font-medium">Vendeur</th>
+                          <th className="text-left p-4 font-medium">Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {disputes.map((d) => (
+                          <tr key={d.id} className="border-t">
+                            <td className="p-4 font-medium">${Number(d.amount).toFixed(2)}</td>
+                            <td className="p-4 max-w-xs">{d.dispute_reason || '-'}</td>
+                            <td className="p-4 text-sm">
+                              {users.find((u) => u.user_id === d.buyer_id)?.full_name || d.buyer_id?.slice(0, 8)}
+                            </td>
+                            <td className="p-4 text-sm">
+                              {users.find((u) => u.user_id === d.seller_id)?.full_name || d.seller_id?.slice(0, 8)}
+                            </td>
+                            <td className="p-4 text-sm">
+                              {new Date(d.created_at).toLocaleDateString('fr-FR')}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="bg-card border rounded-lg overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full">
