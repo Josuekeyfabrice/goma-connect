@@ -83,6 +83,30 @@ export interface Transaction {
   status: 'pending' | 'paid' | 'delivered' | 'completed' | 'cancelled' | 'disputed';
   payment_method: string | null;
   escrow_status: 'waiting' | 'held' | 'released' | 'refunded';
+  deposit_id?: string | null;
+  platform_fee?: number;
+  seller_amount?: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SellerWallet {
+  user_id: string;
+  available_balance: number;
+  total_earned: number;
+  total_withdrawn: number;
+  updated_at: string;
+}
+
+export interface Withdrawal {
+  id: string;
+  user_id: string;
+  payout_id: string;
+  amount: number;
+  phone: string;
+  correspondent: 'VODACOM_MPESA_COD' | 'AIRTEL_COD' | 'ORANGE_COD';
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  failure_reason: string | null;
   created_at: string;
   updated_at: string;
 }

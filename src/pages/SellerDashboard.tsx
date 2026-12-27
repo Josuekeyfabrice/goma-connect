@@ -54,16 +54,23 @@ const SellerDashboard = () => {
         const activeProducts = products?.filter(p => p.is_active) || [];
         const totalViews = products?.reduce((sum, p) => sum + (p.views_count || 0), 0) || 0;
 
-        // Fetch completed transactions stats
-        const { data: transactions } = await supabase
+        // Fetch completed transactions stats (montant net après commission plateforme)
+        const { data: transactions } = await (supabase as any)
           .from('transactions')
-          .select('amount, status')
+          .select('amount, status, seller_amount, platform_fee')
           .eq('seller_id', user.id)
           .eq('status', 'completed');
 
-        const completed = transactions || [];
+        const completed = (transactions || []) as Array<{
+          amount: number;
+          seller_amount?: number | null;
+          platform_fee?: number | null;
+        }>;
         const totalSales = completed.length;
-        const totalRevenue = completed.reduce((sum, t) => sum + Number(t.amount), 0);
+        const totalRevenue = completed.reduce(
+          (sum, t) => sum + Number(t.seller_amount ?? Number(t.amount) - Number(t.platform_fee ?? 0)),
+          0
+        );
 
         setStats({
           totalProducts: products?.length || 0,
@@ -142,14 +149,20 @@ const SellerDashboard = () => {
               <CardContent className="pt-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm text-muted-foreground mb-1">Revenu total</p>
-                    <p className="text-3xl font-bold">{stats.totalRevenue}$</p>
-                    <p className="text-xs text-muted-foreground mt-1">{stats.totalSales} ventes</p>
+                    <p className="text-sm text-muted-foreground mb-1">Revenu net</p>
+                    <p className="text-3xl font-bold">{stats.totalRevenue.toFixed(2)}$</p>
+                    <p className="text-xs text-muted-foreground mt-1">{stats.totalSales} ventes · après commission</p>
                   </div>
                   <DollarSign className="h-8 w-8 text-amber-600 opacity-20" />
                 </div>
               </CardContent>
             </Card>
+          </div>
+
+          <div className="mb-8 flex justify-end">
+            <Button onClick={() => navigate('/wallet')} className="gradient-primary text-white">
+              <DollarSign className="mr-2 h-4 w-4" /> Retirer mon argent
+            </Button>
           </div>
 
           {/* Boost Stats */}

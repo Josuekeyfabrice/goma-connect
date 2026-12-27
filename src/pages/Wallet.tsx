@@ -1,243 +1,428 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { 
-  Wallet as WalletIcon, 
-  Plus, 
-  ArrowUpRight, 
-  ArrowDownLeft, 
-  History, 
-  CreditCard, 
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Wallet as WalletIcon,
+  ArrowUpRight,
+  History,
   Smartphone,
   CheckCircle2,
   Clock,
-  AlertCircle
+  AlertCircle,
+  Loader2,
+  RefreshCw,
+  TrendingUp,
+  XCircle,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { useToast } from "@/hooks/use-toast";
+import { useToast } from '@/hooks/use-toast';
+import { pawapayService, type MobileMoneyNetwork } from '@/services/pawapay';
+
+interface WalletData {
+  available_balance: number;
+  total_earned: number;
+  total_withdrawn: number;
+}
+
+interface WithdrawalRow {
+  id: string;
+  payout_id: string;
+  amount: number;
+  phone: string;
+  correspondent: MobileMoneyNetwork;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  failure_reason: string | null;
+  created_at: string;
+}
+
+const NETWORKS: { id: MobileMoneyNetwork; name: string; hint: string; color: string }[] = [
+  { id: 'VODACOM_MPESA_COD', name: 'Vodacom / M-Pesa', hint: '081, 082, 083', color: 'bg-red-600' },
+  { id: 'AIRTEL_COD', name: 'Airtel Money', hint: '097, 098, 099', color: 'bg-red-500' },
+  { id: 'ORANGE_COD', name: 'Orange Money', hint: '088, 089, 090', color: 'bg-orange-500' },
+];
+
+const NETWORK_NAMES: Record<string, string> = {
+  VODACOM_MPESA_COD: 'M-Pesa',
+  AIRTEL_COD: 'Airtel Money',
+  ORANGE_COD: 'Orange Money',
+};
+
+const WITHDRAWAL_STATUS: Record<WithdrawalRow['status'], { label: string; className: string }> = {
+  pending: { label: 'En préparation', className: 'border-amber-200 text-amber-700 bg-amber-50' },
+  processing: { label: 'En cours', className: 'border-blue-200 text-blue-700 bg-blue-50' },
+  completed: { label: 'Terminé', className: 'border-green-200 text-green-700 bg-green-50' },
+  failed: { label: 'Échoué', className: 'border-red-200 text-red-700 bg-red-50' },
+};
 
 const Wallet = () => {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { toast } = useToast();
-  const [balance, setBalance] = useState(0);
-  const [isRechargeOpen, setIsRechargeOpen] = useState(false);
-  const [rechargeAmount, setRechargeAmount] = useState("5");
-  const [isLoading, setIsLoading] = useState(false);
-  
-  const [transactions, setTransactions] = useState([
-    { id: 1, type: 'recharge', amount: 10, date: '2026-01-15', status: 'completed', method: 'M-Pesa' },
-    { id: 2, type: 'payment', amount: -2, date: '2026-01-14', status: 'completed', description: 'Boost Annonce' },
-    { id: 3, type: 'payment', amount: -1, date: '2026-01-14', status: 'completed', description: 'Pass TV Journalier' },
-  ]);
+  const navigate = useNavigate();
 
-  const handleRecharge = async () => {
-    setIsLoading(true);
-    // Simulation de l'appel PawaPay avec le jeton fourni
-    setTimeout(() => {
-      setIsLoading(false);
-      setIsRechargeOpen(false);
-      toast({
-        title: "Demande de paiement envoyée",
-        description: `Veuillez confirmer le paiement de ${rechargeAmount}$ sur votre téléphone.`,
+  const [wallet, setWallet] = useState<WalletData>({
+    available_balance: 0,
+    total_earned: 0,
+    total_withdrawn: 0,
+  });
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRow[]>([]);
+  const [commissionRate, setCommissionRate] = useState(0.05);
+  const [minWithdrawal, setMinWithdrawal] = useState(1);
+  const [loading, setLoading] = useState(true);
+
+  const [amount, setAmount] = useState('');
+  const [phone, setPhone] = useState('');
+  const [network, setNetwork] = useState<MobileMoneyNetwork | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      navigate('/auth');
+    }
+  }, [authLoading, user, navigate]);
+
+  const loadData = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const db = supabase as any;
+      const [walletRes, settingsRes, withdrawalsRes, profileRes] = await Promise.all([
+        db.from('seller_wallets').select('*').eq('user_id', user.id).maybeSingle(),
+        db.from('platform_settings').select('commission_rate, min_withdrawal').eq('id', 1).maybeSingle(),
+        db
+          .from('withdrawals')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(20),
+        db.from('profiles').select('phone').eq('user_id', user.id).maybeSingle(),
+      ]);
+
+      const w = walletRes.data;
+      setWallet({
+        available_balance: Number(w?.available_balance ?? 0),
+        total_earned: Number(w?.total_earned ?? 0),
+        total_withdrawn: Number(w?.total_withdrawn ?? 0),
       });
-    }, 1500);
+      if (settingsRes.data) {
+        setCommissionRate(Number(settingsRes.data.commission_rate ?? 0.05));
+        setMinWithdrawal(Number(settingsRes.data.min_withdrawal ?? 1));
+      }
+      setWithdrawals((withdrawalsRes.data || []) as WithdrawalRow[]);
+      if (profileRes.data?.phone) {
+        setPhone((current) => current || profileRes.data.phone);
+      }
+    } catch (error) {
+      console.error('Erreur chargement portefeuille:', error);
+      toast({
+        title: 'Erreur',
+        description: 'Impossible de charger votre portefeuille',
+        variant: 'destructive',
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [user, toast]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const balance = wallet.available_balance;
+
+  const handleWithdraw = async () => {
+    if (!user || submitting) return;
+
+    const value = Math.round(Number(amount) * 100) / 100;
+    if (!Number.isFinite(value) || value <= 0) {
+      toast({ title: 'Montant invalide', description: 'Entrez un montant à retirer.', variant: 'destructive' });
+      return;
+    }
+    if (value < minWithdrawal) {
+      toast({
+        title: 'Montant trop petit',
+        description: `Le retrait minimum est de ${minWithdrawal.toFixed(2)} $.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+    if (value > balance) {
+      toast({ title: 'Solde insuffisant', description: 'Vous ne pouvez pas retirer plus que votre solde.', variant: 'destructive' });
+      return;
+    }
+    if (phone.replace(/\D/g, '').length < 9) {
+      toast({ title: 'Numéro invalide', description: 'Entrez votre numéro Mobile Money.', variant: 'destructive' });
+      return;
+    }
+    if (!network) {
+      toast({ title: 'Choisissez votre réseau', description: 'Sélectionnez M-Pesa, Airtel Money ou Orange Money.', variant: 'destructive' });
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await pawapayService.requestWithdrawal(value, phone, network);
+      if (res.status === 'COMPLETED') {
+        toast({
+          title: 'Retrait terminé',
+          description: `${value.toFixed(2)} $ envoyés sur votre compte Mobile Money.`,
+        });
+      } else {
+        toast({
+          title: 'Demande de retrait envoyée',
+          description: res.message || `${value.toFixed(2)} $ en cours d'envoi vers votre compte Mobile Money.`,
+        });
+      }
+      setAmount('');
+      await loadData();
+    } catch (error) {
+      toast({
+        title: 'Retrait impossible',
+        description: error instanceof Error ? error.message : 'Le retrait n\'a pas pu être envoyé.',
+        variant: 'destructive',
+      });
+      // Le serveur a remboursé le montant réservé en cas d'échec.
+      await loadData();
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  if (authLoading || !user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
       <Header />
       <main className="flex-1 container mx-auto px-4 py-8">
-        <div className="max-w-4xl mx-auto space-y-8">
-          <div className="flex items-center justify-between">
+        <div className="max-w-3xl mx-auto space-y-6">
+          <div className="flex items-start justify-between gap-3">
             <div>
               <h1 className="text-3xl font-black font-display flex items-center gap-3">
                 <WalletIcon className="h-8 w-8 text-primary" />
                 Mon Portefeuille
               </h1>
-              <p className="text-muted-foreground mt-1">Gérez votre solde et vos transactions GOMACASCADE.</p>
+              <p className="text-muted-foreground mt-1">
+                Vos gains de vente et vos retraits Mobile Money.
+              </p>
             </div>
-            
-            <Dialog open={isRechargeOpen} onOpenChange={setIsRechargeOpen}>
-              <DialogTrigger asChild>
-                <Button className="gradient-primary rounded-xl gap-2 font-bold shadow-lg hover:scale-105 transition-transform">
-                  <Plus className="h-5 w-5" /> Recharge
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-[425px] rounded-[2rem]">
-                <DialogHeader>
-                  <DialogTitle className="text-2xl font-black font-display">Recharger mon compte</DialogTitle>
-                  <DialogDescription>
-                    Choisissez le montant à ajouter à votre portefeuille GOMACASCADE.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="grid gap-6 py-4">
-                  <div className="grid gap-2">
-                    <Label htmlFor="amount" className="font-bold">Montant (USD)</Label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-muted-foreground">$</span>
-                      <Input
-                        id="amount"
-                        type="number"
-                        value={rechargeAmount}
-                        onChange={(e) => setRechargeAmount(e.target.value)}
-                        className="pl-8 rounded-xl border-2 focus:border-primary"
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {["5", "10", "20"].map((amt) => (
-                      <Button 
-                        key={amt}
-                        variant={rechargeAmount === amt ? "default" : "outline"}
-                        onClick={() => setRechargeAmount(amt)}
-                        className="rounded-xl font-bold"
-                      >
-                        ${amt}
-                      </Button>
-                    ))}
-                  </div>
-                  <div className="space-y-3">
-                    <p className="text-sm font-bold text-muted-foreground">Méthode de paiement sécurisée</p>
-                    <div className="flex items-center gap-3 p-3 border-2 border-primary/20 rounded-2xl bg-primary/5">
-                      <div className="h-10 w-10 bg-white rounded-lg flex items-center justify-center shadow-sm">
-                        <Smartphone className="h-6 w-6 text-primary" />
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm font-bold">PawaPay (Mobile Money)</p>
-                        <p className="text-[10px] text-muted-foreground">M-Pesa, Airtel, Orange</p>
-                      </div>
-                      <CheckCircle2 className="h-5 w-5 text-primary" />
-                    </div>
-                  </div>
-                </div>
-                <Button 
-                  onClick={handleRecharge} 
-                  disabled={isLoading}
-                  className="w-full gradient-primary h-12 rounded-xl font-bold text-lg"
-                >
-                  {isLoading ? "Traitement..." : `Payer ${rechargeAmount}$ maintenant`}
-                </Button>
-                <p className="text-[10px] text-center text-muted-foreground flex items-center justify-center gap-1">
-                  <AlertCircle className="h-3 w-3" /> Paiement sécurisé par PawaPay
-                </p>
-              </DialogContent>
-            </Dialog>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={loadData}
+              disabled={loading}
+              aria-label="Actualiser"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </Button>
           </div>
 
-          {/* Balance Card */}
-          <motion.div 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-          >
-            <Card className="bg-primary text-primary-foreground overflow-hidden relative rounded-[2.5rem] border-none shadow-2xl">
-              <div className="absolute top-0 right-0 p-8 opacity-10">
-                <WalletIcon size={120} />
+          {/* Solde */}
+          <Card className="bg-primary text-primary-foreground overflow-hidden relative rounded-3xl border-none shadow-xl">
+            <div className="absolute top-0 right-0 p-8 opacity-10">
+              <WalletIcon size={120} />
+            </div>
+            <CardContent className="p-8 space-y-2 relative z-10">
+              <p className="text-primary-foreground/80 font-medium uppercase tracking-wider text-sm">
+                Solde disponible
+              </p>
+              <h2 className="text-5xl font-black font-display">$ {balance.toFixed(2)}</h2>
+              <p className="text-primary-foreground/80 text-sm">
+                Commission plateforme : {(commissionRate * 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} % par vente.
+                Retrait minimum : {minWithdrawal.toFixed(2)} $.
+              </p>
+            </CardContent>
+          </Card>
+
+          <div className="grid grid-cols-2 gap-4">
+            <Card className="rounded-2xl">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className="p-2 bg-green-500/10 rounded-xl">
+                  <TrendingUp className="h-5 w-5 text-green-600" />
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Total gagné</p>
+                  <p className="text-lg font-bold text-green-600">+${wallet.total_earned.toFixed(2)}</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="rounded-2xl">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className="p-2 bg-red-500/10 rounded-xl">
+                  <ArrowUpRight className="h-5 w-5 text-red-600" />
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Total retiré</p>
+                  <p className="text-lg font-bold text-red-600">-${wallet.total_withdrawn.toFixed(2)}</p>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Demande de retrait */}
+          <Card className="rounded-2xl">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-xl">
+                <Smartphone className="h-5 w-5 text-primary" />
+                Retirer mon argent
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-2">
+                <Label htmlFor="withdraw-amount" className="font-bold">Montant (USD)</Label>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-muted-foreground">$</span>
+                    <Input
+                      id="withdraw-amount"
+                      type="number"
+                      inputMode="decimal"
+                      min={minWithdrawal}
+                      step="0.01"
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      placeholder="0.00"
+                      className="pl-8 rounded-xl"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="rounded-xl font-bold"
+                    disabled={balance <= 0}
+                    onClick={() => setAmount(balance.toFixed(2))}
+                  >
+                    Tout retirer
+                  </Button>
+                </div>
               </div>
-              <CardContent className="p-10 space-y-6 relative z-10">
-                <p className="text-primary-foreground/80 font-medium uppercase tracking-wider">Solde Actuel</p>
-                <h2 className="text-6xl font-black font-display">$ {balance.toFixed(2)}</h2>
-                <div className="flex gap-4 pt-4">
-                  <Badge className="bg-white/20 hover:bg-white/30 text-white border-none px-4 py-2 rounded-full backdrop-blur-md">
-                    Compte Vérifié
-                  </Badge>
-                  <Badge className="bg-white/20 hover:bg-white/30 text-white border-none px-4 py-2 rounded-full backdrop-blur-md">
-                    Goma, RDC
-                  </Badge>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <Card className="rounded-3xl border-none shadow-lg bg-card/50 backdrop-blur-sm">
-              <CardContent className="p-6 flex items-center gap-4">
-                <div className="p-3 bg-green-500/10 rounded-2xl">
-                  <ArrowDownLeft className="h-6 w-6 text-green-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Entrées</p>
-                  <p className="text-xl font-bold text-green-600">+$10.00</p>
-                </div>
-              </CardContent>
-            </Card>
-            <Card className="rounded-3xl border-none shadow-lg bg-card/50 backdrop-blur-sm">
-              <CardContent className="p-6 flex items-center gap-4">
-                <div className="p-3 bg-red-500/10 rounded-2xl">
-                  <ArrowUpRight className="h-6 w-6 text-red-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Sorties</p>
-                  <p className="text-xl font-bold text-red-600">-$3.00</p>
-                </div>
-              </CardContent>
-            </Card>
-            <Card className="rounded-3xl border-none shadow-lg bg-card/50 backdrop-blur-sm">
-              <CardContent className="p-6 flex items-center gap-4">
-                <div className="p-3 bg-primary/10 rounded-2xl">
-                  <History className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Transactions</p>
-                  <p className="text-xl font-bold text-primary">3</p>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+              <div className="grid gap-2">
+                <Label htmlFor="withdraw-phone" className="font-bold">Numéro Mobile Money</Label>
+                <Input
+                  id="withdraw-phone"
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="081 234 5678"
+                  className="rounded-xl"
+                />
+              </div>
 
-          {/* Transactions History */}
-          <div className="space-y-4">
+              <div className="grid gap-2">
+                <Label className="font-bold">Réseau Mobile Money</Label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {NETWORKS.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => setNetwork(n.id)}
+                      className={`p-3 rounded-xl border-2 text-left transition-all ${
+                        network === n.id
+                          ? 'border-primary bg-primary/5'
+                          : 'border-border hover:border-primary/40'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className={`h-3 w-3 rounded-full ${n.color}`} />
+                        <span className="font-bold text-sm">{n.name}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-1">{n.hint}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <Button
+                onClick={handleWithdraw}
+                disabled={submitting || balance <= 0}
+                className="w-full gradient-primary h-12 rounded-xl font-bold text-lg"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                    Envoi en cours...
+                  </>
+                ) : (
+                  `Demander le retrait${amount ? ` de ${Number(amount || 0).toFixed(2)} $` : ''}`
+                )}
+              </Button>
+
+              <p className="text-xs text-muted-foreground flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                L'argent est envoyé sur votre compte Mobile Money par PawaPay. Le montant est retiré
+                de votre solde dès la demande. S'il échoue, il revient sur votre solde.
+              </p>
+              {balance <= 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Vos gains apparaissent ici quand un acheteur confirme la réception d'un produit.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Historique des retraits */}
+          <div className="space-y-3">
             <h3 className="text-xl font-bold flex items-center gap-2">
               <History className="h-5 w-5 text-primary" />
-              Historique Récent
+              Mes retraits
             </h3>
-            <div className="space-y-3">
-              {transactions.map((tx) => (
-                <Card key={tx.id} className="rounded-2xl border-none shadow-sm hover:shadow-md transition-shadow">
-                  <CardContent className="p-4 flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                      <div className={`p-3 rounded-xl ${tx.type === 'recharge' ? 'bg-green-500/10' : 'bg-primary/10'}`}>
-                        {tx.type === 'recharge' ? <Smartphone className="h-5 w-5 text-green-600" /> : <CreditCard className="h-5 w-5 text-primary" />}
-                      </div>
-                      <div>
-                        <p className="font-bold">{tx.type === 'recharge' ? `Recharge via ${tx.method}` : tx.description}</p>
-                        <p className="text-xs text-muted-foreground">{tx.date}</p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className={`font-black ${tx.type === 'recharge' ? 'text-green-600' : 'text-foreground'}`}>
-                        {tx.type === 'recharge' ? '+' : ''}{tx.amount.toFixed(2)}$
-                      </p>
-                      <div className="flex items-center gap-1 justify-end mt-1">
-                        {tx.status === 'completed' ? (
-                          <Badge variant="outline" className="text-[10px] h-4 px-1.5 border-green-200 text-green-600 bg-green-50">
-                            <CheckCircle2 className="h-2 w-2 mr-1" /> Succès
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="text-[10px] h-4 px-1.5 border-amber-200 text-amber-600 bg-amber-50">
-                            <Clock className="h-2 w-2 mr-1" /> En attente
-                          </Badge>
+            {loading ? (
+              <div className="flex justify-center py-6">
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              </div>
+            ) : withdrawals.length === 0 ? (
+              <Card className="rounded-2xl border-dashed">
+                <CardContent className="p-6 text-center text-muted-foreground">
+                  Aucun retrait pour le moment.
+                </CardContent>
+              </Card>
+            ) : (
+              withdrawals.map((w) => {
+                const st = WITHDRAWAL_STATUS[w.status];
+                return (
+                  <Card key={w.id} className="rounded-2xl">
+                    <CardContent className="p-4 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-bold">
+                          {Number(w.amount).toFixed(2)} $ · {NETWORK_NAMES[w.correspondent] || w.correspondent}
+                        </p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {w.phone} ·{' '}
+                          {new Date(w.created_at).toLocaleDateString('fr-FR', {
+                            day: '2-digit',
+                            month: 'long',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </p>
+                        {w.status === 'failed' && w.failure_reason && (
+                          <p className="text-xs text-red-600 mt-1">{w.failure_reason}</p>
                         )}
                       </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
+                      <Badge variant="outline" className={`flex-shrink-0 gap-1 ${st.className}`}>
+                        {w.status === 'completed' && <CheckCircle2 className="h-3 w-3" />}
+                        {w.status === 'failed' && <XCircle className="h-3 w-3" />}
+                        {(w.status === 'pending' || w.status === 'processing') && <Clock className="h-3 w-3" />}
+                        {st.label}
+                      </Badge>
+                    </CardContent>
+                  </Card>
+                );
+              })
+            )}
           </div>
         </div>
       </main>

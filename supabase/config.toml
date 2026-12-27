@@ -6,5 +6,8 @@ verify_jwt = true
 [functions.pawapay-callback]
 verify_jwt = false
 
+[functions.pawapay-payout]
+verify_jwt = true
+
 [functions.push-notify]
 verify_jwt = false
