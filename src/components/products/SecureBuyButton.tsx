@@ -159,7 +159,7 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
                     <p className="text-xs text-blue-700">
                       Le paiement se fait par Mobile Money. Envoyez l'argent au numéro GOMACASCADE
                       affiché, puis envoyez la capture de paiement. L'équipe vérifie et bloque votre
-                      argent en séquestre. Après le paiement, vous aurez 48h pour confirmer la réception.
+                      argent en séquestre. Vous confirmez la réception quand vous avez reçu le produit.
                     </p>
                   </div>
                 </div>

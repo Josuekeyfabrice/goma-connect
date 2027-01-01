@@ -54,7 +54,7 @@ const Safety = () => (
         <ul className="list-disc pl-5 space-y-2 text-muted-foreground">
           <li>N'envoyez l'argent qu'aux numéros affichés dans l'application.</li>
           <li>Votre argent est bloqué en sécurité. Le vendeur ne le reçoit pas tout de suite.</li>
-          <li>Vous avez 48 heures pour confirmer la réception du produit.</li>
+          <li>Confirmez la réception seulement quand vous avez reçu et vérifié le produit.</li>
           <li>L'argent est libéré au vendeur seulement après votre confirmation.</li>
           <li>En cas de problème, vous pouvez ouvrir un litige avant de confirmer.</li>
         </ul>

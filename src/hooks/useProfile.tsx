@@ -10,16 +10,21 @@ export const useProfile = () => {
 
   const fetchProfile = useCallback(async () => {
     if (!user) return;
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('user_id', user.id)
-      .single();
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('user_id', user.id)
+        .maybeSingle();
 
-    if (!error && data) {
-      setProfile(data as Profile);
+      if (!error && data) {
+        setProfile(data as Profile);
+      }
+    } catch (err) {
+      console.error('Erreur chargement profil:', err);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, [user]);
 
   useEffect(() => {
@@ -33,7 +38,7 @@ export const useProfile = () => {
 
     // Subscribe to profile changes
     const channel = supabase
-      .channel('profile-changes')
+      .channel(`profile-changes-${user.id}-${Date.now()}-${Math.random()}`)
       .on(
         'postgres_changes',
         {

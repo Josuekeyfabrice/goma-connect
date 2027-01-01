@@ -78,6 +78,7 @@ const AdminFinances = () => {
   const [withdrawals, setWithdrawals] = useState<WithdrawalRow[]>([]);
   const [wallets, setWallets] = useState<WalletRow[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
+  const [phones, setPhones] = useState<Record<string, string>>({});
   const [products, setProducts] = useState<Record<string, string>>({});
   const [numbers, setNumbers] = useState<PaymentNumberRow[]>([]);
   const [savingNetwork, setSavingNetwork] = useState<Network | null>(null);
@@ -91,7 +92,7 @@ const AdminFinances = () => {
         db.from('withdrawals').select('*').order('created_at', { ascending: false }),
         db.from('seller_wallets').select('*'),
         db.from('platform_settings').select('commission_rate, min_withdrawal').eq('id', 1).maybeSingle(),
-        supabase.from('profiles').select('user_id, full_name'),
+        supabase.from('profiles').select('user_id, full_name, phone'),
         supabase.from('products').select('id, name'),
         db.from('payment_numbers').select('network, phone, account_name, is_active'),
       ]);
@@ -106,10 +107,13 @@ const AdminFinances = () => {
       }
 
       const nameMap: Record<string, string> = {};
-      (profilesRes.data || []).forEach((p: { user_id: string; full_name: string | null }) => {
+      const phoneMap: Record<string, string> = {};
+      (profilesRes.data || []).forEach((p: { user_id: string; full_name: string | null; phone: string | null }) => {
         nameMap[p.user_id] = p.full_name || 'Sans nom';
+        if (p.phone) phoneMap[p.user_id] = p.phone;
       });
       setNames(nameMap);
+      setPhones(phoneMap);
 
       const productMap: Record<string, string> = {};
       (productsRes.data || []).forEach((p: { id: string; name: string }) => {
@@ -315,6 +319,16 @@ const AdminFinances = () => {
                     <Badge variant="secondary">À vérifier</Badge>
                   </div>
                   <div className="grid gap-1 text-sm">
+                    <p>
+                      <span className="text-muted-foreground">Téléphone client :</span>{' '}
+                      {phones[t.buyer_id] ? (
+                        <a href={`tel:${phones[t.buyer_id]}`} className="font-semibold underline">
+                          {phones[t.buyer_id]}
+                        </a>
+                      ) : (
+                        '-'
+                      )}
+                    </p>
                     <p>
                       <span className="text-muted-foreground">Réseau :</span>{' '}
                       {t.payment_network ? NETWORKS[t.payment_network] || t.payment_network : '-'}
