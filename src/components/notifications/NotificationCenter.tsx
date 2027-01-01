@@ -84,7 +84,7 @@ export const NotificationCenter = () => {
                   <div className="flex-1 space-y-1">
                     <div className="flex justify-between items-start">
                       <h4 className="font-bold text-sm">{n.title}</h4>
-                      <span className="text-[10px] text-muted-foreground">{n.time}</span>
+                      <span className="text-xs text-muted-foreground">{n.time}</span>
                     </div>
                     <p className="text-xs text-muted-foreground leading-relaxed">
                       {n.message}
@@ -95,7 +95,7 @@ export const NotificationCenter = () => {
             ))}
             {notifications.length === 0 && (
               <div className="text-center py-20">
-                <Bell className="h-12 w-12 mx-auto text-muted-foreground/20 mb-4" />
+                <Bell className="h-12 w-12 mx-auto text-muted-foreground/40 mb-4" />
                 <p className="text-muted-foreground">Aucune notification pour le moment.</p>
               </div>
             )}

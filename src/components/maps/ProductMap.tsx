@@ -294,7 +294,7 @@ export const ProductMap = ({ products, className = '' }: ProductMapProps) => {
       )}
 
       {/* Product count badge */}
-      <div className="absolute bottom-3 left-3 bg-background/90 backdrop-blur px-3 py-1.5 rounded-full shadow text-sm">
+      <div className="absolute bottom-3 left-3 bg-card border px-3 py-1.5 rounded-full shadow text-sm">
         <span className="font-semibold">{geoProducts.length}</span> produits sur la carte
       </div>
 

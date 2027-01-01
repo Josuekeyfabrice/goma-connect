@@ -255,7 +255,7 @@ const MyProducts = () => {
                           </Badge>
                         )}
                         {!product.is_approved && (
-                          <Badge variant="outline" className="text-yellow-600">
+                          <Badge variant="outline" className="text-amber-700 border-amber-300">
                             En attente
                           </Badge>
                         )}

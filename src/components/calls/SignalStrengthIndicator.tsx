@@ -60,7 +60,7 @@ export const SignalStrengthIndicator = ({
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-background/80 backdrop-blur-sm cursor-help">
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-background border cursor-help">
             <Signal className={`h-3 w-3 ${color}`} />
             {renderBars()}
             <span className={`text-xs font-medium ${color}`}>{label}</span>

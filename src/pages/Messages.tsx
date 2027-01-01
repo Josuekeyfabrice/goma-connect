@@ -454,8 +454,8 @@ const Messages = () => {
                           >
                             <p className="text-sm md:text-base">{msg.content}</p>
                             <div className="flex items-center justify-end gap-1 mt-1">
-                              <p className={`text-[10px] ${
-                                msg.sender_id === user.id ? 'text-primary-foreground/70' : 'text-muted-foreground'
+                              <p className={`text-xs ${
+                                msg.sender_id === user.id ? 'text-primary-foreground/85' : 'text-muted-foreground'
                               }`}>
                                 {formatDistanceToNow(new Date(msg.created_at), { addSuffix: true, locale: fr })}
                               </p>

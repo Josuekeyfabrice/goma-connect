@@ -27,7 +27,7 @@ export const LoadingState = ({
 
   if (fullScreen) {
     return (
-      <div className="fixed inset-0 flex items-center justify-center bg-white/80 backdrop-blur-sm z-50">
+      <div className="fixed inset-0 flex items-center justify-center bg-background/95 z-50">
         {content}
       </div>
     );

@@ -245,7 +245,7 @@ const LiveTV = () => {
                 <Lock className="h-20 w-20 text-primary" />
               </div>
               <h2 className="text-4xl font-black mb-4 font-display tracking-tighter">Votre essai de 23h est terminé !</h2>
-              <p className="text-gray-400 max-w-md mb-10 text-lg">
+              <p className="text-gray-200 max-w-md mb-10 text-lg">
                 Pour continuer à profiter du meilleur du cinéma et de la TV à Goma, activez votre accès illimité.
               </p>
               <Button onClick={() => setShowPaywall(true)} className="gradient-primary h-16 rounded-2xl font-bold text-xl px-12 shadow-lg shadow-primary/20">
@@ -299,7 +299,7 @@ const LiveTV = () => {
                 <Badge className="bg-red-600 text-white border-none px-4 py-1.5 font-black animate-pulse shadow-lg shadow-red-600/20">
                   • {playerUrl ? "CINÉMA" : "LIVE TV"}
                 </Badge>
-                <span className="text-sm font-black bg-black/60 backdrop-blur-xl px-4 py-1.5 rounded-full border border-white/10 shadow-xl">
+                <span className="text-sm font-black bg-black/80 px-4 py-1.5 rounded-full border border-white/20 shadow-xl">
                   {playerUrl ? (selectedMedia?.title || selectedMedia?.name) : currentChannel.name}
                 </span>
               </div>
@@ -336,7 +336,7 @@ const LiveTV = () => {
             <TabsContent value="tv" className="space-y-8">
               <div className="flex items-center justify-between">
                 <h3 className="text-3xl font-black font-display tracking-tight">Chaînes IPTV Directes</h3>
-                <Badge variant="outline" className="border-white/10 text-gray-400 px-4 py-1">
+                <Badge variant="outline" className="border-white/20 text-gray-200 px-4 py-1">
                   {channels.length} Canaux Stables
                 </Badge>
               </div>
@@ -363,7 +363,7 @@ const LiveTV = () => {
                       </div>
                       <div>
                         <p className="font-black text-lg">{channel.name}</p>
-                        <p className="text-sm text-gray-500 font-medium">{channel.category}</p>
+                        <p className="text-sm text-gray-300 font-medium">{channel.category}</p>
                       </div>
                     </div>
                   </motion.div>
@@ -395,7 +395,7 @@ const LiveTV = () => {
                     <h4 className="font-black text-sm line-clamp-1">{movie.title}</h4>
                     <div className="flex items-center gap-2 mt-1">
                       <Star className="h-3 w-3 text-yellow-500 fill-yellow-500" />
-                      <span className="text-xs font-bold text-gray-400">{movie.vote_average.toFixed(1)}</span>
+                      <span className="text-xs font-bold text-gray-200">{movie.vote_average.toFixed(1)}</span>
                     </div>
                   </motion.div>
                 ))}
@@ -426,7 +426,7 @@ const LiveTV = () => {
                     <h4 className="font-black text-sm line-clamp-1">{show.name}</h4>
                     <div className="flex items-center gap-2 mt-1">
                       <Star className="h-3 w-3 text-yellow-500 fill-yellow-500" />
-                      <span className="text-xs font-bold text-gray-400">{show.vote_average.toFixed(1)}</span>
+                      <span className="text-xs font-bold text-gray-200">{show.vote_average.toFixed(1)}</span>
                     </div>
                   </motion.div>
                 ))}
@@ -443,7 +443,7 @@ const LiveTV = () => {
               {premiumLoading && (
                 <div className="flex flex-col items-center justify-center py-16 gap-4">
                   <Loader2 className="h-10 w-10 animate-spin text-purple-400" />
-                  <p className="text-gray-400">Chargement des chaînes premium...</p>
+                  <p className="text-gray-200">Chargement des chaînes premium...</p>
                 </div>
               )}
 
@@ -512,7 +512,7 @@ const LiveTV = () => {
                 </div>
                 GOMACASCADE TV Premium
               </DialogTitle>
-              <DialogDescription className="text-center text-xl text-gray-400 mt-4">
+              <DialogDescription className="text-center text-xl text-gray-200 mt-4">
                 Votre essai de 23h est terminé. Passez en Premium pour un accès illimité à Goma !
               </DialogDescription>
             </DialogHeader>
@@ -540,7 +540,7 @@ const LiveTV = () => {
                 </div>
               ))}
             </div>
-            <p className="text-center text-sm text-gray-500 font-bold">
+            <p className="text-center text-sm text-gray-300 font-bold">
               Paiement instantané via M-Pesa, Airtel Money et Orange Money.
             </p>
           </DialogContent>

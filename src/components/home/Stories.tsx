@@ -26,13 +26,13 @@ export const Stories = () => {
           className="flex-none flex flex-col items-center gap-2 cursor-pointer"
           onClick={handleAddStory}
         >
-          <div className="relative h-20 w-20 rounded-full bg-white/5 border-2 border-dashed border-gray-600 flex items-center justify-center group hover:border-primary transition-colors">
-            <Plus className="h-8 w-8 text-gray-400 group-hover:text-primary" />
-            <div className="absolute -bottom-1 -right-1 bg-primary rounded-full p-1 border-2 border-[#0a0a0a]">
-              <Zap className="h-3 w-3 text-white fill-current" />
+          <div className="relative h-20 w-20 rounded-full bg-muted border-2 border-dashed border-primary/40 flex items-center justify-center group hover:border-primary transition-colors">
+            <Plus className="h-8 w-8 text-primary group-hover:text-primary" />
+            <div className="absolute -bottom-1 -right-1 bg-primary rounded-full p-1 border-2 border-background">
+              <Zap className="h-3 w-3 text-primary-foreground fill-current" />
             </div>
           </div>
-          <span className="text-[10px] font-black text-gray-400 uppercase tracking-tighter">Ma Story</span>
+          <span className="text-xs font-bold text-foreground uppercase tracking-wide">Ma Story</span>
         </div>
 
         {/* Placeholder message */}

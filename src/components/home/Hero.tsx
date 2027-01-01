@@ -9,8 +9,8 @@ export const Hero = () => {
     <section className="relative pt-12 pb-20 overflow-hidden bg-background">
       {/* Background decorative elements */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full h-full -z-10">
-        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-primary/5 blur-[120px]" />
-        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] rounded-full bg-primary/10 blur-[120px]" />
+        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-primary/5 blur-3xl" />
+        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] rounded-full bg-primary/10 blur-3xl" />
       </div>
 
       <div className="container mx-auto px-4">
@@ -58,7 +58,7 @@ export const Hero = () => {
             transition={{ duration: 0.5, delay: 0.3 }}
             className="relative max-w-3xl mx-auto mt-12"
           >
-            <div className="flex flex-col md:flex-row gap-3 p-3 bg-card border-2 border-primary/10 rounded-3xl shadow-2xl backdrop-blur-sm">
+            <div className="flex flex-col md:flex-row gap-3 p-3 bg-card border-2 border-border rounded-3xl shadow-lg">
               <div className="flex-1 relative">
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground h-5 w-5" />
                 <Input 

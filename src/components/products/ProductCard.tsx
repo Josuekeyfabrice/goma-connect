@@ -53,7 +53,7 @@ export const ProductCard = ({ product, onFavorite, isFavorite, distance }: Produ
           {/* Badges Overlay */}
           <div className="absolute left-3 top-3 flex flex-col gap-2">
             {product.category && (
-              <Badge className="bg-black/50 backdrop-blur-md text-white border-none text-[10px] font-bold uppercase tracking-wider">
+              <Badge className="bg-black/75 text-white border-none text-xs font-bold uppercase tracking-wide">
                 {product.category}
               </Badge>
             )}
@@ -93,7 +93,7 @@ export const ProductCard = ({ product, onFavorite, isFavorite, distance }: Produ
 
           {/* Price Tag Overlay */}
           <div className="absolute bottom-3 left-3">
-            <div className="bg-background/90 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-lg">
+            <div className="bg-background px-3 py-1.5 rounded-xl shadow-lg border">
               <span className="text-lg font-black text-primary">
                 {formatPrice(product.price)}
               </span>
@@ -111,7 +111,7 @@ export const ProductCard = ({ product, onFavorite, isFavorite, distance }: Produ
               </Link>
             </div>
 
-            <div className="flex items-center gap-2 text-[11px] text-muted-foreground font-medium">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
               <div className="flex items-center gap-1">
                 <MapPin className="h-3 w-3 text-primary" />
                 <span>{product.city || 'Goma'}</span>
@@ -136,7 +136,7 @@ export const ProductCard = ({ product, onFavorite, isFavorite, distance }: Produ
                 {product.profiles?.is_verified && (
                   <div className="flex items-center gap-1">
                     <VerifiedBadge size="xs" />
-                    <span className="text-[10px] text-primary font-bold">Vérifié</span>
+                    <span className="text-xs text-primary font-bold">Vérifié</span>
                   </div>
                 )}
               </div>
