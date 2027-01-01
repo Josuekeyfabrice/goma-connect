@@ -38,6 +38,7 @@ export const Footer = () => {
             <h3 className="font-semibold">Liens utiles</h3>
             <ul className="space-y-2 text-sm text-muted-foreground">
               <li><Link to="/about" className="hover:text-primary transition-colors">À propos</Link></li>
+              <li><Link to="/safety" className="hover:text-primary transition-colors">Comment acheter en sécurité</Link></li>
               <li><Link to="/contact" className="hover:text-primary transition-colors">Contact</Link></li>
               <li><Link to="/privacy" className="hover:text-primary transition-colors">Confidentialité</Link></li>
               <li><Link to="/terms" className="hover:text-primary transition-colors">Conditions d'utilisation</Link></li>

@@ -85,6 +85,12 @@ export interface Transaction {
   payment_method: string | null;
   escrow_status: 'waiting' | 'held' | 'released' | 'refunded';
   dispute_reason?: string | null;
+  payment_proof_url?: string | null;
+  payment_reference?: string | null;
+  payment_network?: string | null;
+  payment_submitted_at?: string | null;
+  payment_confirmed_at?: string | null;
+  payment_rejection_reason?: string | null;
   deposit_id?: string | null;
   platform_fee?: number;
   seller_amount?: number | null;

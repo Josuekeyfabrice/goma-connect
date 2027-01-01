@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,31 +9,39 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Loader2, CheckCircle2, AlertCircle, Phone } from 'lucide-react';
+import { Loader2, CheckCircle2, AlertCircle, Copy, Upload } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { pawapayService, type MobileMoneyNetwork } from '@/services/pawapay';
+import { useAuth } from '@/hooks/useAuth';
+import { supabase } from '@/integrations/supabase/client';
 
 interface MobileMoneyPaymentProps {
   amount: number;
   description: string;
   transactionId?: string;
-  onSuccess: (depositId: string) => void;
+  onSuccess: () => void;
   onCancel?: () => void;
 }
 
-// PawaPay confirme le paiement sur le téléphone du client.
-// On vérifie le statut toutes les 4 secondes pendant 3 minutes maximum.
-const POLL_INTERVAL_MS = 4000;
-const MAX_ATTEMPTS = 45;
+type Network = 'VODACOM_MPESA_COD' | 'AIRTEL_COD' | 'ORANGE_COD';
 
-const NETWORKS: { id: MobileMoneyNetwork; name: string; hint: string; color: string }[] = [
-  { id: 'VODACOM_MPESA_COD', name: 'Vodacom / M-Pesa', hint: '081, 082, 083', color: 'bg-red-600' },
-  { id: 'AIRTEL_COD', name: 'Airtel Money', hint: '097, 098, 099', color: 'bg-red-500' },
-  { id: 'ORANGE_COD', name: 'Orange Money', hint: '088, 089, 090', color: 'bg-orange-500' },
-];
+interface PaymentNumber {
+  network: Network;
+  phone: string;
+  account_name: string;
+}
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const NETWORK_NAMES: Record<Network, string> = {
+  VODACOM_MPESA_COD: 'M-Pesa (Vodacom)',
+  AIRTEL_COD: 'Airtel Money',
+  ORANGE_COD: 'Orange Money',
+};
 
+const MAX_FILE_MB = 5;
+
+// Paiement Mobile Money manuel :
+// 1. Le client envoie l'argent sur le numéro GOMACASCADE affiché.
+// 2. Le client envoie la capture et le numéro de transaction.
+// 3. L'équipe vérifie et confirme le paiement dans /admin.
 export const MobileMoneyPayment = ({
   amount,
   description,
@@ -42,169 +50,240 @@ export const MobileMoneyPayment = ({
   onCancel,
 }: MobileMoneyPaymentProps) => {
   const { toast } = useToast();
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [network, setNetwork] = useState<MobileMoneyNetwork | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [step, setStep] = useState<'input' | 'processing' | 'success' | 'error'>('input');
-  const [depositId, setDepositId] = useState('');
+  const { user } = useAuth();
+
+  const [numbers, setNumbers] = useState<PaymentNumber[]>([]);
+  const [loadingNumbers, setLoadingNumbers] = useState(true);
+  const [network, setNetwork] = useState<Network | null>(null);
+  const [reference, setReference] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [sent, setSent] = useState(false);
+
+  const orderCode = transactionId ? `GOMA-${transactionId.slice(0, 8).toUpperCase()}` : '';
+
+  useEffect(() => {
+    const load = async () => {
+      const { data, error } = await (supabase as any)
+        .from('payment_numbers')
+        .select('network, phone, account_name, is_active')
+        .eq('is_active', true);
+
+      if (!error && data) {
+        const list = data as PaymentNumber[];
+        setNumbers(list);
+        if (list.length > 0) setNetwork(list[0].network);
+      }
+      setLoadingNumbers(false);
+    };
+    load();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: 'Copié', description: text });
+    } catch {
+      toast({ title: 'Copie impossible', description: 'Copiez le numéro à la main.' });
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = e.target.files?.[0] || null;
+    setFile(picked);
+    setPreviewUrl(picked ? URL.createObjectURL(picked) : null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading) return;
-    if (!network) {
-      toast({
-        title: 'Choisissez votre réseau',
-        description: 'Sélectionnez Vodacom / M-Pesa, Airtel Money ou Orange Money.',
-        variant: 'destructive',
-      });
+    if (submitting) return;
+
+    if (!transactionId || !user) {
+      setErrorMessage('Transaction introuvable. Rechargez la page.');
       return;
     }
-    setLoading(true);
+    if (!network) {
+      setErrorMessage('Choisissez le numéro sur lequel vous avez envoyé l\'argent.');
+      return;
+    }
+    if (reference.trim().length < 3) {
+      setErrorMessage('Entrez le numéro de la transaction Mobile Money (dans le SMS).');
+      return;
+    }
+    if (!file) {
+      setErrorMessage('Ajoutez la capture de paiement.');
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      setErrorMessage('La capture doit être une image (photo ou capture d\'écran).');
+      return;
+    }
+    if (file.size > MAX_FILE_MB * 1024 * 1024) {
+      setErrorMessage(`La capture est trop grande. Maximum ${MAX_FILE_MB} Mo.`);
+      return;
+    }
+
+    setSubmitting(true);
     setErrorMessage('');
-    setStep('processing');
 
     try {
-      const digits = phoneNumber.replace(/\D/g, '');
-      if (digits.length < 9) {
-        throw new Error('Numéro de téléphone invalide');
+      const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+      const path = `${user.id}/${transactionId}-${Date.now()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('payment-proofs')
+        .upload(path, file, { upsert: false, contentType: file.type });
+
+      if (uploadError) {
+        throw new Error("La capture n'a pas pu être envoyée. Réessayez.");
       }
 
-      // 1. Demande de paiement réelle à PawaPay (via le serveur Supabase)
-      const response = await pawapayService.initiatePayment(
-        amount,
-        phoneNumber,
-        description,
-        transactionId,
-        network
-      );
-      setDepositId(response.depositId);
+      const { error: rpcError } = await (supabase as any).rpc('submit_payment_proof', {
+        p_transaction_id: transactionId,
+        p_proof_url: path,
+        p_reference: reference.trim(),
+        p_network: network,
+      });
 
-      // 2. Attendre la confirmation sur le téléphone du client
-      let status = response.status;
-      let attempts = 0;
-      while (
-        status !== 'COMPLETED' &&
-        status !== 'FAILED' &&
-        status !== 'REJECTED' &&
-        attempts < MAX_ATTEMPTS
-      ) {
-        await sleep(POLL_INTERVAL_MS);
-        attempts++;
-        try {
-          const check = await pawapayService.checkStatus(response.depositId);
-          status = check.status;
-        } catch (pollError) {
-          // Erreur réseau passagère : on réessaie au prochain tour.
-          console.warn('Statut PawaPay non disponible pour le moment', pollError);
-        }
+      if (rpcError) {
+        throw new Error(rpcError.message || "La preuve n'a pas pu être enregistrée.");
       }
 
-      if (status === 'COMPLETED') {
-        setStep('success');
-        toast({
-          title: "Paiement réussi",
-          description: 'Votre paiement a été confirmé.',
-        });
-        setTimeout(() => {
-          onSuccess(response.depositId);
-        }, 2000);
-      } else if (status === 'FAILED' || status === 'REJECTED') {
-        throw new Error(
-          'Le paiement a été refusé ou annulé. Votre argent n\'a pas été débité.'
-        );
-      } else {
-        throw new Error(
-          'Le paiement n\'a pas encore été confirmé. Vérifiez sur votre téléphone, puis regardez « Mes transactions » dans quelques instants.'
-        );
-      }
+      setSent(true);
+      toast({
+        title: 'Preuve envoyée',
+        description: "L'équipe vérifie votre paiement.",
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Une erreur est survenue';
       setErrorMessage(message);
-      setStep('error');
-      toast({
-        title: 'Erreur de paiement',
-        description: message,
-        variant: 'destructive',
-      });
+      toast({ title: 'Envoi impossible', description: message, variant: 'destructive' });
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
-  const handleRetry = () => {
-    setStep('input');
-    setErrorMessage('');
-  };
-
   return (
-    <Dialog open={true} onOpenChange={(open) => { if (!open && !loading) onCancel?.(); }}>
+    <Dialog open={true} onOpenChange={(open) => { if (!open && !submitting) onCancel?.(); }}>
       <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Paiement Mobile Money</DialogTitle>
           <DialogDescription>
-            Montant à payer : <span className="font-bold text-primary">{amount}$</span>
+            {description} · Montant à envoyer :{' '}
+            <span className="font-bold text-primary">{amount}$</span>
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6 py-4">
-          {step === 'input' && (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label>Choisissez votre réseau</Label>
-                <div className="grid grid-cols-1 gap-2">
-                  {NETWORKS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setNetwork(item.id)}
-                      disabled={loading}
-                      className={`flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all ${
-                        network === item.id
-                          ? 'border-primary bg-primary/10'
-                          : 'border-border hover:border-primary/40'
-                      }`}
-                    >
-                      <span className={`h-9 w-9 rounded-full flex items-center justify-center text-white text-xs font-bold ${item.color}`}>
-                        {item.name.charAt(0)}
-                      </span>
-                      <span className="flex-1">
-                        <span className="block font-semibold text-sm">{item.name}</span>
-                        <span className="block text-xs text-muted-foreground">{item.hint}</span>
-                      </span>
-                      {network === item.id && (
-                        <CheckCircle2 className="h-5 w-5 text-primary" />
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
+        <div className="space-y-5 py-4">
+          {loadingNumbers && (
+            <div className="flex justify-center py-8">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            </div>
+          )}
 
+          {!loadingNumbers && !sent && numbers.length === 0 && (
+            <div className="space-y-4 text-center py-4">
+              <AlertCircle className="h-12 w-12 text-amber-500 mx-auto" />
+              <p className="text-sm text-muted-foreground">
+                Les numéros de paiement ne sont pas encore affichés. Contactez le support
+                GOMACASCADE sur WhatsApp pour terminer votre paiement.
+              </p>
+              <Button variant="outline" onClick={onCancel} className="w-full">
+                Fermer
+              </Button>
+            </div>
+          )}
+
+          {!loadingNumbers && !sent && numbers.length > 0 && (
+            <form onSubmit={handleSubmit} className="space-y-5">
               <div className="space-y-2">
-                <Label htmlFor="phone">Numéro de téléphone</Label>
-                <div className="relative">
-                  <Phone className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="phone"
-                    type="tel"
-                    placeholder="+243 XXX XXX XXX"
-                    value={phoneNumber}
-                    onChange={(e) => setPhoneNumber(e.target.value)}
-                    className="pl-10"
-                    disabled={loading}
-                  />
-                </div>
+                <p className="text-sm font-semibold">1. Envoyez {amount}$ à l'un de ces numéros</p>
                 <p className="text-xs text-muted-foreground">
-                  Entrez le numéro de votre compte Mobile Money pour le réseau choisi.
+                  Touchez le numéro sur lequel vous avez envoyé l'argent.
+                </p>
+                {numbers.map((n) => (
+                  <div
+                    key={n.network}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => { if (!submitting) setNetwork(n.network); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setNetwork(n.network); }}
+                    className={`rounded-lg border-2 p-3 space-y-1 cursor-pointer ${
+                      network === n.network ? 'border-primary bg-primary/5' : 'border-border'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-sm">
+                        {NETWORK_NAMES[n.network] || n.network}
+                        {network === n.network && (
+                          <span className="ml-2 text-xs font-medium text-primary">J'ai envoyé ici</span>
+                        )}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={(e) => { e.stopPropagation(); copyText(n.phone); }}
+                      >
+                        <Copy className="mr-1 h-3 w-3" /> Copier
+                      </Button>
+                    </div>
+                    <p className="text-lg font-bold text-primary">{n.phone}</p>
+                    <p className="text-xs text-muted-foreground">Compte : {n.account_name}</p>
+                  </div>
+                ))}
+                {orderCode && (
+                  <div className="rounded-lg bg-blue-50 border border-blue-200 p-3 text-xs text-blue-800">
+                    <span className="font-semibold">Référence de la commande :</span> {orderCode}.
+                    Mettez ce code dans le motif de l'envoi si votre téléphone le demande.
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-sm font-semibold">2. Envoyez votre preuve</p>
+                <Label htmlFor="payment-reference">Numéro de transaction (dans le SMS)</Label>
+                <Input
+                  id="payment-reference"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                  placeholder="Ex : MP240101.1234.A56789"
+                  disabled={submitting}
+                />
+                <Label htmlFor="payment-proof">Capture de paiement</Label>
+                <Input
+                  id="payment-proof"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  disabled={submitting}
+                />
+                {previewUrl && (
+                  <img
+                    src={previewUrl}
+                    alt="Capture de paiement"
+                    className="mt-2 max-h-48 rounded-lg border object-contain"
+                  />
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Prenez une photo ou une capture du SMS de confirmation ou du message Mobile Money.
                 </p>
               </div>
 
-              <div className="bg-blue-50 p-3 rounded-lg border border-blue-200 flex items-start gap-2">
-                <AlertCircle className="h-4 w-4 text-blue-600 mt-0.5 flex-shrink-0" />
-                <p className="text-xs text-blue-700">
-                  Vous recevrez une demande de confirmation sur votre téléphone. Entrez le code PIN pour valider.
-                </p>
-              </div>
+              {errorMessage && (
+                <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
 
               <div className="flex gap-2">
                 <Button
@@ -212,65 +291,48 @@ export const MobileMoneyPayment = ({
                   variant="outline"
                   className="flex-1"
                   onClick={onCancel}
-                  disabled={loading}
+                  disabled={submitting}
                 >
                   Annuler
                 </Button>
                 <Button
                   type="submit"
-                  disabled={loading || !phoneNumber || !network}
+                  disabled={submitting}
                   className="flex-1 gradient-primary text-white"
                 >
-                  {loading ? (
+                  {submitting ? (
                     <>
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Traitement...
+                      Envoi...
                     </>
                   ) : (
-                    `Payer ${amount}$`
+                    <>
+                      <Upload className="mr-2 h-4 w-4" />
+                      Envoyer la preuve
+                    </>
                   )}
                 </Button>
               </div>
+
+              <p className="text-xs text-muted-foreground">
+                L'équipe GOMACASCADE vérifie votre paiement sur son téléphone. Ensuite, votre argent
+                est bloqué en séquestre et vous pouvez suivre la commande dans « Mes Transactions ».
+              </p>
             </form>
           )}
 
-          {step === 'processing' && (
-            <div className="space-y-4 text-center py-8">
-              <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
-              <h3 className="font-bold">Traitement du paiement...</h3>
-              <p className="text-sm text-muted-foreground">
-                Veuillez vérifier votre téléphone pour la demande de confirmation.
-                Entrez votre code PIN, puis attendez ici.
-              </p>
-            </div>
-          )}
-
-          {step === 'success' && (
-            <div className="space-y-4 text-center py-8">
+          {sent && (
+            <div className="space-y-4 text-center py-4">
               <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto">
                 <CheckCircle2 className="h-8 w-8 text-green-600" />
               </div>
-              <h3 className="font-bold text-green-600">Paiement réussi !</h3>
+              <h3 className="font-bold text-green-600">Preuve envoyée</h3>
               <p className="text-sm text-muted-foreground">
-                Référence : {depositId}
+                L'équipe vérifie votre paiement. Le statut de la commande change en « Payé » dès que
+                le paiement est confirmé. Suivez-la dans « Mes Transactions ».
               </p>
-            </div>
-          )}
-
-          {step === 'error' && (
-            <div className="space-y-4 text-center py-8">
-              <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto">
-                <AlertCircle className="h-8 w-8 text-red-600" />
-              </div>
-              <h3 className="font-bold text-red-600">Erreur de paiement</h3>
-              <p className="text-sm text-muted-foreground">
-                {errorMessage || 'Veuillez vérifier vos informations et réessayer.'}
-              </p>
-              <Button
-                onClick={handleRetry}
-                className="w-full gradient-primary text-white"
-              >
-                Réessayer
+              <Button onClick={onSuccess} className="w-full gradient-primary text-white">
+                Voir mes transactions
               </Button>
             </div>
           )}

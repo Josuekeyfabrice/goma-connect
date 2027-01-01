@@ -205,7 +205,11 @@ const Transactions = () => {
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2 mb-1">
                             <Badge variant="outline">{isBuyer ? 'Achat' : 'Vente'}</Badge>
-                            <Badge className={statusColors[t.status]}>{statusLabels[t.status]}</Badge>
+                            <Badge className={statusColors[t.status]}>
+                              {t.status === 'pending' && t.payment_submitted_at && !t.payment_rejection_reason
+                                ? 'Paiement en vérification'
+                                : statusLabels[t.status]}
+                            </Badge>
                           </div>
                           <Link
                             to={`/product/${t.product_id}`}
@@ -236,15 +240,27 @@ const Transactions = () => {
                         </p>
                       )}
 
+                      {t.status === 'pending' && isBuyer && t.payment_submitted_at && !t.payment_rejection_reason && (
+                        <p className="text-sm rounded-lg bg-blue-50 border border-blue-200 p-3 text-blue-800">
+                          Preuve envoyée. L'équipe vérifie votre paiement. Référence : {t.payment_reference || '-'}
+                        </p>
+                      )}
+
+                      {t.status === 'pending' && isBuyer && t.payment_rejection_reason && (
+                        <p className="text-sm rounded-lg bg-red-50 border border-red-200 p-3 text-red-800">
+                          Paiement rejeté : {t.payment_rejection_reason}. Envoyez une nouvelle preuve ou contactez le support.
+                        </p>
+                      )}
+
                       <div className="flex flex-wrap gap-2">
-                        {isBuyer && t.status === 'pending' && (
+                        {isBuyer && t.status === 'pending' && !t.payment_submitted_at && (
                           <>
                             <Button
                               size="sm"
                               disabled={actionLoading}
                               onClick={() => setPayingTransaction(t)}
                             >
-                              <Wallet className="mr-1 h-4 w-4" /> Payer maintenant
+                              <Wallet className="mr-1 h-4 w-4" /> {t.payment_rejection_reason ? 'Renvoyer la preuve' : 'Payer maintenant'}
                             </Button>
                             <Button
                               size="sm"
@@ -306,8 +322,8 @@ const Transactions = () => {
           onSuccess={async () => {
             setPayingTransaction(null);
             toast({
-              title: 'Paiement reçu',
-              description: 'Vos fonds sont maintenant sécurisés en séquestre.',
+              title: 'Preuve envoyée',
+              description: "L'équipe vérifie votre paiement.",
             });
             await fetchTransactions();
           }}

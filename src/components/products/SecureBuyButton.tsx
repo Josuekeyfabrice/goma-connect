@@ -56,7 +56,7 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
     if (!user) return;
 
     // Crée la transaction en attente. Elle passera en "payé" seulement
-    // après la confirmation réelle du paiement par PawaPay.
+    // après la vérification du paiement par l'équipe GOMACASCADE.
     const transaction = await createTransaction(
       user.id,
       product.seller_id,
@@ -83,8 +83,8 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
     setStep('success');
     setIsOpen(true);
     toast({
-      title: "Paiement reçu",
-      description: "Vos fonds sont maintenant sécurisés en séquestre.",
+      title: "Preuve envoyée",
+      description: "L'équipe vérifie votre paiement.",
     });
 
     setTimeout(() => {
@@ -157,8 +157,9 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
                   <div className="bg-blue-50 p-3 rounded-lg border border-blue-200 flex items-start gap-2">
                     <AlertCircle className="h-4 w-4 text-blue-600 mt-0.5 flex-shrink-0" />
                     <p className="text-xs text-blue-700">
-                      Le paiement se fait par Mobile Money. Vous confirmerez avec votre code PIN.
-                      Après le paiement, vous aurez 48h pour confirmer la réception du produit.
+                      Le paiement se fait par Mobile Money. Envoyez l'argent au numéro GOMACASCADE
+                      affiché, puis envoyez la capture de paiement. L'équipe vérifie et bloque votre
+                      argent en séquestre. Après le paiement, vous aurez 48h pour confirmer la réception.
                     </p>
                   </div>
                 </div>
@@ -185,12 +186,13 @@ export const SecureBuyButton = ({ product, onSuccess }: SecureBuyButtonProps) =>
                 <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto">
                   <CheckCircle2 className="h-8 w-8 text-green-600" />
                 </div>
-                <h3 className="font-bold text-green-600">Achat Confirmé !</h3>
+                <h3 className="font-bold text-green-600">Preuve envoyée !</h3>
                 <p className="text-sm text-muted-foreground">
-                  Votre paiement de {product.price}$ est maintenant sécurisé en séquestre.
+                  L'équipe vérifie votre paiement de {product.price}$. Votre argent est bloqué en
+                  séquestre dès que le paiement est confirmé.
                 </p>
                 <Badge className="bg-green-100 text-green-700 border-green-200">
-                  Fonds protégés
+                  En vérification
                 </Badge>
               </div>
             )}

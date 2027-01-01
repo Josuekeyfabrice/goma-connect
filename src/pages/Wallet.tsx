@@ -23,7 +23,8 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { pawapayService, type MobileMoneyNetwork } from '@/services/pawapay';
+
+type MobileMoneyNetwork = 'VODACOM_MPESA_COD' | 'AIRTEL_COD' | 'ORANGE_COD';
 
 interface WalletData {
   available_balance: number;
@@ -54,11 +55,20 @@ const NETWORK_NAMES: Record<string, string> = {
   ORANGE_COD: 'Orange Money',
 };
 
+// Accepte 0812345678, 243812345678 ou 00243812345678. Renvoie 243 + 9 chiffres, ou null.
+const formatRdcPhone = (raw: string): string | null => {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('0')) digits = '243' + digits.slice(1);
+  else if (digits.length === 9) digits = '243' + digits;
+  return /^243\d{9}$/.test(digits) ? digits : null;
+};
+
 const WITHDRAWAL_STATUS: Record<WithdrawalRow['status'], { label: string; className: string }> = {
-  pending: { label: 'En préparation', className: 'border-amber-200 text-amber-700 bg-amber-50' },
+  pending: { label: "En attente d'envoi", className: 'border-amber-200 text-amber-700 bg-amber-50' },
   processing: { label: 'En cours', className: 'border-blue-200 text-blue-700 bg-blue-50' },
-  completed: { label: 'Terminé', className: 'border-green-200 text-green-700 bg-green-50' },
-  failed: { label: 'Échoué', className: 'border-red-200 text-red-700 bg-red-50' },
+  completed: { label: 'Envoyé', className: 'border-green-200 text-green-700 bg-green-50' },
+  failed: { label: 'Refusé', className: 'border-red-200 text-red-700 bg-red-50' },
 };
 
 const Wallet = () => {
@@ -165,20 +175,27 @@ const Wallet = () => {
       return;
     }
 
+    // Formatage du numéro pour la RDC : 243 suivi de 9 chiffres.
+    const digits = formatRdcPhone(phone);
+    if (!digits) {
+      toast({ title: 'Numéro invalide', description: 'Entrez un numéro Mobile Money valide (ex : 081 234 5678).', variant: 'destructive' });
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const res = await pawapayService.requestWithdrawal(value, phone, network);
-      if (res.status === 'COMPLETED') {
-        toast({
-          title: 'Retrait terminé',
-          description: `${value.toFixed(2)} $ envoyés sur votre compte Mobile Money.`,
-        });
-      } else {
-        toast({
-          title: 'Demande de retrait envoyée',
-          description: res.message || `${value.toFixed(2)} $ en cours d'envoi vers votre compte Mobile Money.`,
-        });
+      const { error } = await (supabase as any).rpc('reserve_withdrawal', {
+        p_amount: value,
+        p_phone: digits,
+        p_correspondent: network,
+      });
+      if (error) {
+        throw new Error(error.message || 'Le retrait n\'a pas pu être enregistré.');
       }
+      toast({
+        title: 'Demande de retrait envoyée',
+        description: `${value.toFixed(2)} $ sera envoyé sur votre compte Mobile Money après vérification par l'équipe.`,
+      });
       setAmount('');
       await loadData();
     } catch (error) {
@@ -187,7 +204,6 @@ const Wallet = () => {
         description: error instanceof Error ? error.message : 'Le retrait n\'a pas pu être envoyé.',
         variant: 'destructive',
       });
-      // Le serveur a remboursé le montant réservé en cas d'échec.
       await loadData();
     } finally {
       setSubmitting(false);
@@ -361,8 +377,9 @@ const Wallet = () => {
 
               <p className="text-xs text-muted-foreground flex items-start gap-2">
                 <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
-                L'argent est envoyé sur votre compte Mobile Money par PawaPay. Le montant est retiré
-                de votre solde dès la demande. S'il échoue, il revient sur votre solde.
+                L'argent est envoyé sur votre compte Mobile Money par l'équipe GOMACASCADE après
+                vérification. Le montant est retiré de votre solde dès la demande. Si le retrait est
+                refusé, le montant revient sur votre solde.
               </p>
               {balance <= 0 && (
                 <p className="text-xs text-muted-foreground">
